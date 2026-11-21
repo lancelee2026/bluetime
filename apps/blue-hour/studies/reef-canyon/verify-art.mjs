@@ -211,13 +211,18 @@ import {surfaceHeight as waveAt} from './surface-view';
   document.querySelector('#depth')!.textContent='0.0 m';
   renderer.advance(time,view);rr.render(view,time,false);
 };
-(window as any).__inspectClaws=(angle:number,defense:number,elevation=.53)=>{
-  paused=true;
+const poseFirstCrab=(defense:number,effort=0,time=.02)=>{
   const crab=(renderer.shallow as any).animals[0];
   const {group}=crab;
   const yaw=group.rotation.y,c=Math.cos(yaw)*crab.size,s=Math.sin(yaw)*crab.size;
-  crab.stride(.02,0,1,(x:number,z:number)=>
+  crab.stride(time,effort,1,(x:number,z:number)=>
     (floorAt(group.position.x+c*x+s*z,group.position.z-s*x+c*z)-group.position.y)/crab.size,defense);
+  return group;
+};
+(window as any).__inspectClaws=(angle:number,defense:number,elevation=.53)=>{
+  paused=true;
+  const group=poseFirstCrab(defense);
+  const yaw=group.rotation.y;
   const subject=group.position.clone().add(new T.Vector3(0,.22,-.09).applyAxisAngle(new T.Vector3(0,1,0),yaw));
   const rr=renderer as any,offset=new T.Vector3(Math.sin(angle)*1.84,elevation,-Math.cos(angle)*1.84)
     .applyAxisAngle(new T.Vector3(0,1,0),yaw);
@@ -234,6 +239,27 @@ import {surfaceHeight as waveAt} from './surface-view';
   const skin=Array.from(new Set(g.index.array) as Set<number>).map(point);
   const fingers=Array.from({length:positions.count-auditedModels.crab.vertices},(_,i)=>point(auditedModels.crab.vertices+i));
   return {skin,fingers};
+};
+(window as any).__clawReach=()=>{
+  const reach=[];
+  for(const effort of [0,.45,.9]){
+    for(let i=0;i<=12;i++){
+      const defense=.55+i*.45/12,time=.02+i*.041;
+      const body=poseFirstCrab(defense,effort,time).children[0].children[0];
+      const p=body.geometry.attributes.position;
+      const part=(p.count-auditedModels.crab.vertices)/6;
+      body.updateMatrix();
+      const mouth=new T.Vector3(0,.193,-.245).applyMatrix4(body.matrix);
+      for(let which=0;which<4;which++){
+        const start=auditedModels.crab.vertices+part*which;
+        const root=new T.Vector3().fromBufferAttribute(p,start).applyMatrix4(body.matrix);
+        const tip=new T.Vector3().fromBufferAttribute(p,start+part-1).applyMatrix4(body.matrix);
+        reach.push({defense,effort,which,lead:mouth.z-tip.z,forward:root.z-tip.z,rise:tip.y-root.y});
+      }
+    }
+  }
+  poseFirstCrab(0);
+  return reach;
 };
 (window as any).__crabStance=()=>{
   const animal=(renderer.shallow as any).animals[0];
@@ -583,7 +609,7 @@ try{
   await page.goto(origin.href);
   await page.waitForFunction(()=>document.body.dataset.ready==='true');
   if(crabClaws){
-    for(const [name,angle,elevation] of [['front',.16,.53],['side',1.27,.53],['high',.1,1.46]]){
+    for(const [name,angle,elevation] of [['front',.16,.53],['side',Math.PI/2,.34],['high',.1,1.46]]){
       const renderPose=async (label,gape)=>{
         const pose=await page.evaluate(([angle,elevation,gape])=>window.__inspectClaws(angle,gape,elevation),[angle,elevation,gape]);
         await page.screenshot({path:resolve(evidence,label+'-'+name+'.png')});
@@ -591,7 +617,6 @@ try{
       };
       const rest=await renderPose('tucked',0),raised=await renderPose('raised',1);
       const frames=name==='front' ? [await renderPose('opening',.45),await renderPose('half-open',.72),raised] : [raised];
-      assert(rest.skin.some((v,i)=>raised.skin[i][1]-v[1]>.14),'the articulated claw lifts');
       const center=rest.skin.map((v,i)=>({v,i})).filter(({v})=>Math.abs(v[0])<.105&&v[1]>.19&&v[2]>-.142);
       assert(center.length>40&&center.every(({v,i})=>v.every((axis,j)=>axis===raised.skin[i][j])),
         'posing both claws leaves the central shell intact');
@@ -608,8 +633,6 @@ try{
       }
       const jointDirection=(pose,start)=>pose.fingers[start+count-1].map((value,axis)=>value-pose.fingers[start][axis]);
       for(const start of [0,2*count]){
-        const [x,y]=jointDirection(raised,start);
-        assert(y>.04&&y>1.7*Math.abs(x),'both raised claws point mostly up');
         for(const pose of frames.slice(0,-1)){
           const [x,y,z]=jointDirection(pose,start);
           assert(y>0&&-z>Math.abs(x),'the wrist lifts in front of the mouth instead of sweeping sideways');
@@ -618,6 +641,11 @@ try{
         assert(tipGap(raised)>tipGap(rest)+.018,'the tips actually separate when the claw opens');
       }
     }
+    const reach=await page.evaluate(()=>window.__clawReach());
+    await writeFile(resolve(evidence,'claw-reach.json'),JSON.stringify(reach,null,2));
+    const raised=reach.filter(pose=>pose.defense>=.8);
+    assert(raised.every(pose=>pose.lead>.03&&pose.forward>.045&&pose.rise>.035),
+      'raised tips stay ahead of the mouth and point forward even when the shell pitches up');
     assert.deepEqual(errors,[]);
     console.log('Rendered the tucked and raised claw poses from the front, side and above');
   }else if(shoreOptics){

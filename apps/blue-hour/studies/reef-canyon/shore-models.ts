@@ -23,7 +23,7 @@ const chelipeds=[
   {side:1,shoulder:[.151,.224,-.144],wrist:[.278,.219,-.161],palmEnd:.122},
   {side:-1,shoulder:[-.154,.212,-.132],wrist:[-.282,.199,-.149],palmEnd:.109},
 ] as const;
-const clawRoll=new T.Vector3(0,0,1);
+const clawRoll=new T.Vector3(0,0,1),clawYaw=new T.Vector3(0,1,0);
 
 function buildClaws(geometry:TT.BufferGeometry){
   const points=Array.from(geometry.attributes.position.array);
@@ -112,7 +112,8 @@ function animateClaws(geometry:TT.BufferGeometry, rig:ReturnType<typeof buildCla
   const point=new T.Vector3(),normal=new T.Vector3();
   const shoulderTurn=new T.Quaternion(),wristTurn=new T.Quaternion(),fingerTurn=new T.Quaternion();
   const localTurn=new T.Quaternion(),palmTurn=new T.Quaternion();
-  const aim=new T.Vector3();
+  const aim=new T.Vector3(),raisedLocal=new T.Vector3();
+  const inverseBody=new T.Quaternion(),inverseShoulder=new T.Quaternion();
   const drawn=new Set(geometry.index!.array);
   const claws=chelipeds.map(({side,shoulder,wrist},index)=>{
     const vertices=[];
@@ -130,7 +131,7 @@ function animateClaws(geometry:TT.BufferGeometry, rig:ReturnType<typeof buildCla
       scanAim:new T.Vector3(-side*.109,-.191,.009).normalize(),
       tuckedAim:new T.Vector3(-side*.89,-.45,-.06),
       forwardAim:new T.Vector3(-side*.13,.76,-1.32),
-      raisedAim:new T.Vector3(side*.43,.86,-.40),vertices};
+      raisedAim:new T.Vector3(side*.27,.77,-.64),vertices};
   });
   positions.setUsage(T.DynamicDrawUsage);
   normals.setUsage(T.DynamicDrawUsage);
@@ -140,27 +141,31 @@ function animateClaws(geometry:TT.BufferGeometry, rig:ReturnType<typeof buildCla
     point.sub(pivot).applyQuaternion(turn).add(pivot);
     normal.applyQuaternion(turn);
   };
-  return (time:number,walking:number,defense:number)=>{
+  return (time:number,walking:number,defense:number,bodyRotation:TT.Quaternion)=>{
+    inverseBody.copy(bodyRotation).invert();
     for(const {side,shoulder,wrist,hinge,hingeAxis,scanAim,tuckedAim,forwardAim,raisedAim,vertices} of claws){
       const sway=Math.sin(time*6.8+side*1.3)*.026*walking;
       const lift=side>0?smooth(defense,0,.96):smooth(defense,.055,1);
       const bend=1-lift;
-      const spread=side*(.04+.24*lift);
-      // Lift in front of the mouth before splaying, so the claws never sweep out sideways.
+      shoulderTurn.setFromAxisAngle(clawRoll,side*(.04+.24*lift));
+      shoulderTurn.premultiply(palmTurn.setFromAxisAngle(clawYaw,side*.34*lift));
+
+      // Author the raised direction relative to the feet, then undo the shell and shoulder rotations.
+      raisedLocal.copy(raisedAim).applyQuaternion(inverseBody)
+        .applyQuaternion(inverseShoulder.copy(shoulderTurn).invert());
       aim.copy(tuckedAim).multiplyScalar(bend*bend)
-        .addScaledVector(forwardAim,2*lift*bend).addScaledVector(raisedAim,lift*lift).normalize();
+        .addScaledVector(forwardAim,2*lift*bend).addScaledVector(raisedLocal,lift*lift).normalize();
       wristTurn.setFromUnitVectors(scanAim,aim);
-            // Turn the pincer opening toward the threat once the wrist is up.
+      // Turn the pincer opening toward the threat once the wrist is up.
       const reveal=smooth(lift,.42,.92);
       wristTurn.premultiply(palmTurn.setFromAxisAngle(aim,-side*.84*reveal+sway));
-      shoulderTurn.setFromAxisAngle(clawRoll,spread);
       fingerTurn.setFromAxisAngle(hingeAxis,.45*smooth(lift,.51,.96));
       for(const {i,arm,hand,moving,p,n} of vertices){
         point.copy(p);normal.copy(n);
         if(moving)rotate(hinge,fingerTurn);
         // Only rotate across each joint. Blending positions shrinks the palm during large turns.
         if(hand)rotate(wrist,wristTurn);
-        if(arm>.001)rotate(shoulder,arm===1?shoulderTurn:localTurn.setFromAxisAngle(clawRoll,spread*arm));
+        if(arm>.001)rotate(shoulder,arm===1?shoulderTurn:localTurn.identity().slerp(shoulderTurn,arm));
         positions.setXYZ(i,point.x,point.y,point.z);
         normals.setXYZ(i,normal.x,normal.y,normal.z);
       }
@@ -250,7 +255,7 @@ export function rigCrab(source: TT.BufferGeometry, material: TT.MeshStandardMate
     body.rotation.set(pitch,0,moving*.030*Math.sin(time*17));
     body.position.copy(rearPivot).sub(rotatedPivot.copy(rearPivot).applyEuler(body.rotation));
     body.position.y+=-.086+moving*.003*Math.sin(time*16);
-    poseClaws(time,moving,defense);
+    poseClaws(time,moving,defense,body.quaternion);
     for(let leg=0;leg<8;leg++){
       const row=leg%4, side=leg<4?1:-1, path=walkingLegs[row];
       const phase=(time*4.4+row*.5+(side>0?0:.5))%1;
