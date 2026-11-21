@@ -6,7 +6,7 @@
 
 - 本地入口 http://127.0.0.1:8772/
 - 第一次有上下箭头示范。拖动画面调整视线，按住就朝视线方向游，松手减速。电脑支持 WASD、方向键及 Q/E。
-- 捕捞目标进入视野、距离合适且无遮挡时会出现亮圈。对准并停稳，圈合拢时拾取。
+- 捕捞目标进入视野、距离合适且无遮挡时会出现亮圈。点亮圈可直接拾取，对准停稳后也会自动拾取。
 - 浅滩顶部一次显示一个目标。从浅滩采集开始，完成后在原位显示勾和得分，再随机换题。任务进度会保留。
 
 ## 重建
@@ -48,6 +48,7 @@ ZIP 和大小、指纹记录分别在 dist/visual-lab/reef-canyon-preview.zip �
 - snorkel.ts / catch-log.ts：捕捞提示、任务轮换、计分与存档。
 - verify.mjs：检查横竖屏自由游动、离线资源、呼气泡与 WebGL 降级。verify-replacement-models.mjs：用同一渲染器复查海豚与冠螺的近景。
 - verify-art.mjs：使用游戏渲染器采集每组的近景、反向和正常游动视距。验收相机只注入测试浏览器。最终复查图见 evidence/art/。
+- verify-art.mjs --shore-qa / --shadows 用于复查浅滩逃逸、触屏拾取、阴影与水面。
 - verify-art.mjs --benthic：冠螺、扇贝壳、刺参的近景与游动观察。
 - verify-art.mjs --swimmers：检查游动生物的身体与摆尾包络能否避开实际绘制的礁石和沉船。
 - verify-art.mjs --additions：检查船体接地与网格碰撞、水母运动、海草和大型海藻材质。

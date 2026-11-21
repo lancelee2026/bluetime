@@ -1,6 +1,7 @@
 import {recordedBreaths,recordedWater} from './scuba-recording';
 
 const sampleRate=16000;
+type SoundState = 'on' | 'off' | 'unavailable';
 
 function recordedBuffer(context:AudioContext,encoded:string){
   const bytes=atob(encoded);
@@ -23,15 +24,18 @@ export class DiveSound {
   private remaining:AudioBuffer[]=[];
   private previousRecording?:AudioBuffer;
   private active=true;
-  enabled=true;
-  available=true;
+  private mode: SoundState = typeof window.AudioContext==='function'||'webkitAudioContext' in window
+    ? 'on' : 'unavailable';
+
+  get state() { return this.mode; }
+  get enabled() { return this.mode==='on'; }
 
   unlock(){
-    if(!this.available||!this.enabled||!this.active)return;
+    if(!this.enabled||!this.active)return;
     try{
       if(!this.context){
         const Context=window.AudioContext||(window as Window&{webkitAudioContext?:typeof AudioContext}).webkitAudioContext;
-        if(!Context){this.available=false;return;}
+        if(!Context){this.mode='unavailable';return;}
         const context=this.context=new Context();
         const master=this.master=context.createGain();
         const current=this.current=context.createGain();
@@ -49,7 +53,7 @@ export class DiveSound {
       this.syncVolume();
       if(this.context.state!=='running')void this.context.resume().catch(()=>{});
     }catch{
-      this.available=false;
+      this.mode='unavailable';
     }
   }
 
@@ -60,7 +64,8 @@ export class DiveSound {
   }
 
   toggle(){
-    this.enabled=!this.enabled;
+    if(this.mode==='unavailable')return;
+    this.mode=this.mode==='on'?'off':'on';
     if(this.enabled)this.unlock();
     else this.clearBreaths();
     this.syncVolume();

@@ -37,9 +37,10 @@ type Profile = {
   cleared: Task[];
   assigned: boolean;
   guideSeen: boolean;
+  extras: string[];
 };
 
-const empty = (): Profile => ({ version: 2, task: 'mixed', catches: { mixed: [], trail: [], single: [], quiet: [], split: [] }, totals: { crab: 0, scallop: 0 }, score: 0, tasks: 0, cleared: [], assigned: false, guideSeen: false });
+const empty = (): Profile => ({ version: 2, task: 'mixed', catches: { mixed: [], trail: [], single: [], quiet: [], split: [] }, totals: { crab: 0, scallop: 0 }, score: 0, tasks: 0, cleared: [], assigned: false, guideSeen: false, extras: [] });
 const key = 'blue-hour.snorkel.v1';
 type Host = {
   getStorage?: (input: { key: string }) => Promise<{ data?: string | null }>;
@@ -86,6 +87,8 @@ function parse(raw: string | null | undefined): Profile {
   if (Array.isArray(value.cleared)) profile.cleared = value.cleared.filter((task: Task) => taskList.includes(task));
   profile.assigned = value.assigned === true || (value.assigned !== false && Object.values(profile.catches).some(ids => ids.length > 0));
   profile.guideSeen = value.guideSeen === true;
+  const extras: unknown = value.extras;
+  if (validIds(extras)) profile.extras = [...new Set(extras)];
   return profile;
 }
 
@@ -158,6 +161,16 @@ export class CatchLog {
   taskCounts(task: Task) { return countCatches(this.profile.catches[task]); }
   taskFinished(task: Task) { return complete(this.taskCounts(task), tasks[task].goals); }
 
+  recordExtra({id,kind}: Catch) {
+    if (this.ids.includes(id)||this.profile.extras.includes(id)) return 0;
+    this.profile.extras.push(id);
+    this.profile.totals[kind]++;
+    const gained = points[kind];
+    this.profile.score += gained;
+    void this.save();
+    return gained;
+  }
+
   finishDive(ids: readonly string[], escapes = 0) {
     const previousAwards = this.unlocked;
     const wasFinished = this.finished;
@@ -178,11 +191,11 @@ export class CatchLog {
     if (startled || incomplete) return { counts, gained: 0, task: false, incomplete, startled, unlocked: [], saved: this.writes };
     if (landed.length) {
       this.profile.catches[this.task].push(...landed);
-      this.profile.totals.crab += counts.crab;
-      this.profile.totals.scallop += counts.scallop;
+      for(const id of landed) if(!this.profile.extras.includes(id)) this.profile.totals[kindOf(id)]++;
     }
     const task = !wasFinished && this.finished;
-    const gained = counts.crab * points.crab + counts.scallop * points.scallop + (task ? this.rule.bonus : 0);
+    const gained = landed.reduce((sum,id)=>sum+(this.profile.extras.includes(id)?0:points[kindOf(id)]),0)
+      + (task ? this.rule.bonus : 0);
     if (task) {
       this.profile.tasks++;
       if (!this.profile.cleared.includes(this.task)) this.profile.cleared.push(this.task);
@@ -196,6 +209,7 @@ export class CatchLog {
   chooseTask(task: Task) {
     this.profile.task = task;
     this.profile.assigned = true;
+    this.profile.extras = [];
     if (this.taskFinished(task)) this.profile.catches[task] = [];
     void this.save();
   }

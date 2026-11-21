@@ -45,12 +45,12 @@ export class SeaLife {
   private nextSchoolCount = 0;
   readonly sightings = { schools: 0, schoolFish: 0, dolphins: 0, reefFish: 0 };
 
-  constructor(scene: TT.Scene, private readonly bottomMaterial: TT.MeshStandardMaterial,
+  constructor(scene: TT.Object3D, private readonly bottomMaterial: TT.MeshStandardMaterial,
       dolphin: Model & {depth: TT.MeshDepthMaterial},
       private readonly conch: Model,
       private readonly star: Model,
       private readonly bottom: Record<BottomAnimal, TT.BufferGeometry>,
-      tang:Model, butterfly:Model, school:Model) {
+      tang:Model, butterfly:Model, school:Model, fishDepth:TT.MeshDepthMaterial, schoolDepth:TT.MeshDepthMaterial) {
     // The scan's crown conch opens upward in asset coordinates. Roll about its
     // long axis so the aperture faces the sand and the lip remains visible from the side.
     conch.geometry.rotateZ(Math.PI * .86);
@@ -72,17 +72,21 @@ export class SeaLife {
       const mesh=new T.Mesh(model.geometry,model.material);
       mesh.scale.setScalar(.38+(i%3)*.055);
       this.addSwimmer(scene,mesh,.08,.06,.12,.20);
+      mesh.castShadow=mesh.receiveShadow=true;
+      mesh.customDepthMaterial=fishDepth;
       this.reefFish.push(mesh);
     }
     this.schoolRadius=swimmerExtent(school.geometry,.18)*.50;
     this.silvers=new T.InstancedMesh(school.geometry,school.material,320);
     this.silvers.instanceMatrix.setUsage(T.DynamicDrawUsage);
     this.silvers.frustumCulled=false;
+    this.silvers.receiveShadow=true;
+    this.silvers.customDepthMaterial=schoolDepth;
     this.silvers.count=0;
     scene.add(this.silvers);
   }
 
-  private addSwimmer(scene: TT.Scene, mesh: TT.Mesh, x: number, y: number, z: number, stroke:number) {
+  private addSwimmer(scene: TT.Object3D, mesh: TT.Mesh, x: number, y: number, z: number, stroke:number) {
     const box=mesh.geometry.boundingBox!;
     const half=new T.Vector3(
       Math.max(-box.min.x,box.max.x)*mesh.scale.x+x,
@@ -96,7 +100,7 @@ export class SeaLife {
 
   bottomForTile(tx: number,tz: number, plants: HabitatPlant[]) {
     const objects=routeFinds.filter(([,x,z])=>Math.floor(x/tileSize)===tx&&Math.floor(z/tileSize)===tz);
-    const closeDetails=objects.length, meadows=plants.filter(plant=>plant.kind==='seagrass');
+    const meadows=plants.filter(plant=>plant.kind==='seagrass');
     // Each habitat has a pair of grass patches. Place one animal beside the pair.
     for(let j=0;j<meadows.length;j+=2){
       const plant=meadows[j],index=j/2;
@@ -108,11 +112,12 @@ export class SeaLife {
     }
     const parts:TT.BufferGeometry[]=[], shells:TT.BufferGeometry[]=[], stars:TT.BufferGeometry[]=[];
     for(const [kind,x,z,scale,turn] of objects){
-      if(Math.hypot(x-shallowSite.x,z-shallowSite.z)<6.3)continue;
+      const shoreDistance=Math.hypot(x-shallowSite.x,z-shallowSite.z);
+      if(shoreDistance<6.3||(kind==='scallop'&&shoreDistance<16))continue;
       const y=sandFloor(x,z);
       if(rockField(x,y+.25,z)<.42)continue;
       this.groundNormal.set(sandFloor(x-.25,z)-sandFloor(x+.25,z),.5,sandFloor(x,z-.25)-sandFloor(x,z+.25)).normalize();
-      this.pose.position.set(x,y-(kind==='conch'?.008:.012),z);
+      this.pose.position.set(x,y-(kind==='cucumber'?.029:kind==='conch'?.008:.012),z);
       this.pose.scale.setScalar(scale*(kind==='conch'?3.9:1));
       this.pose.quaternion.setFromUnitVectors(this.up,this.groundNormal)
         .multiply(this.rotation.setFromAxisAngle(this.up,turn));
@@ -122,13 +127,14 @@ export class SeaLife {
       else parts.push(this.bottom[kind].clone().applyMatrix4(this.pose.matrix));
     }
     const result:TT.Mesh[]=[];
-    for(const [pieces,material] of [[parts,this.bottomMaterial],[shells,this.conch.material],[stars,this.star.material]] as const){
+    for(const [pieces,material,name] of [[parts,this.bottomMaterial,'seabed-shells'],[shells,this.conch.material,'seabed-conch'],[stars,this.star.material,'seabed-star']] as const){
       if(!pieces.length)continue;
       const g=mergeGeometries(pieces)!;
       pieces.forEach(p=>p.dispose());
       const mesh=new T.Mesh(g,material);
+      mesh.name=name;
       mesh.receiveShadow=true;
-      mesh.castShadow=closeDetails>0;
+      mesh.castShadow=true;
       result.push(mesh);
     }
     return result;
@@ -167,7 +173,7 @@ export class SeaLife {
     }
 
     this.selectSchools(x,z);
-    let used=0,schools=0;
+    let used=0,schools=0,closeShoal=false;
     const right=Math.sin(yaw),front=-Math.cos(yaw);
     for(let i=0;i<this.nextSchoolCount;i++){
       const slot=this.schoolSlots[i];
@@ -204,9 +210,10 @@ export class SeaLife {
         this.pose.updateMatrix();
         this.silvers.setMatrixAt(used++,this.pose.matrix);
       }
-      if(used>firstInSchool)schools++;
+      if(used>firstInSchool){schools++;closeShoal ||=distance<17;}
     }
     this.silvers.count=used;
+    this.silvers.castShadow=closeShoal;
     this.silvers.instanceMatrix.needsUpdate=true;
     this.sightings.schools=schools;
     this.sightings.schoolFish=used;

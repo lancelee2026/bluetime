@@ -1,5 +1,4 @@
 import type { View } from './engine';
-import { blocksCaptureView } from './landscape';
 import { shallowSite } from './open-water';
 import type { ShallowLife } from './shallow-life';
 import { CatchLog, complete, countCatches, names, taskList, type CatchKind, type Task } from './catch-log';
@@ -19,6 +18,8 @@ export class ShoreCatch {
   private attempt = 0;
   private exhausted = false;
   private focus?: string;
+  private extraThisDive = false;
+  private time = 0;
   private settled = 0;
   private nextAt = 0;
   private toastAt = 0;
@@ -28,7 +29,7 @@ export class ShoreCatch {
   private readonly note = document.querySelector<HTMLElement>('#task-note')!;
   private readonly air = document.querySelector<HTMLElement>('#task-air')!;
   private readonly fill = document.querySelector<HTMLElement>('#task-air-fill')!;
-  private readonly cue = document.querySelector<HTMLElement>('#catch-cue')!;
+  private readonly cue = document.querySelector<HTMLButtonElement>('#catch-cue')!;
   private readonly teach = document.querySelector<HTMLButtonElement>('#swim-guide')!;
 
   constructor(private readonly view: View, private readonly life: ShallowLife,
@@ -37,6 +38,7 @@ export class ShoreCatch {
     this.hint = this.log.guideSeen ? 'seen' : 'down';
     this.life.reset(this.log.ids);
     this.paintHint();
+    this.cue.addEventListener('click', () => this.capture(this.time));
     this.teach.addEventListener('click', () => {
       if (this.hint !== 'seen') this.gesture(this.hint);
     });
@@ -74,14 +76,10 @@ export class ShoreCatch {
 
   private startAttempt() {
     this.pending = [];
+    this.extraThisDive = false;
     this.attempt = 0;
     this.exhausted = false;
     this.escapedAt = this.life.escapes;
-  }
-
-  private aim(point: Point) {
-    const [x,y,d] = this.project(point);
-    return d > .12 && Math.abs(x) < .72 && y > -.62 && y < .57 && !blocksCaptureView(this.view.pos,point);
   }
 
   private get counts() { return countCatches([...this.log.ids, ...this.pending]); }
@@ -104,8 +102,22 @@ export class ShoreCatch {
   private capture(t: number) {
     const caught = this.life.collect(t);
     if (!caught) return;
+    this.cue.hidden = true;
     this.settled = 0;
     this.focus = undefined;
+    const goals = this.log.rule.goals;
+    const counts = this.counts;
+    const quietFailed = this.log.task==='quiet' && this.life.escapes>this.escapedAt;
+    const countsForTask = !this.log.finished && !this.exhausted && !quietFailed
+      && counts[caught.kind]<goals[caught.kind] && this.log.allows(caught.id)
+      && (this.log.task!=='split'||caught.kind==='crab'||counts.crab>=goals.crab)
+      && (this.log.task!=='trail'||caught.fled);
+    if (!countsForTask) {
+      this.extraThisDive = true;
+      const gained = this.log.recordExtra(caught);
+      if (!this.log.finished) this.flash(t,gained ? '+'+gained : '✓');
+      return;
+    }
     const ids = this.log.oneDive ? [...this.pending,caught.id] : [caught.id];
     if (this.log.oneDive) {
       this.pending = ids;
@@ -134,26 +146,25 @@ export class ShoreCatch {
     }
   }
 
-  update(t:number,dt:number,speed:number,turning:boolean) {
+  update(t:number,dt:number,speed:number,wake:number,turning:boolean) {
+    this.time = t;
     this.teachByMotion(t);
-    const near = Math.hypot(this.view.pos[0]-shallowSite.x,this.view.pos[2]-shallowSite.z) < 11;
-    const under = this.view.pos[1] < shallowSite.waterline - .64;
+    const near = Math.hypot(this.view.pos[0]-shallowSite.x,this.view.pos[2]-shallowSite.z) < 13;
+    const under = this.view.pos[1] < shallowSite.waterline - .22;
     if (near && (!this.log.assigned || this.log.finished) && t >= this.nextAt) this.newTask(t);
     this.strip.hidden = !near;
     if (!near) {
-      if(this.submersed && this.log.oneDive && this.pending.length) this.life.reset(this.log.ids,t);
+      if(this.submersed && (this.pending.length || this.extraThisDive)) this.life.reset(this.log.ids,t);
       this.submersed=false;
       this.startAttempt();
     } else if (under && !this.submersed) {
       this.submersed = true;
       this.startAttempt();
     } else if (!under && this.view.pos[1] > shallowSite.waterline - .23 && this.submersed) {
-      if(this.log.oneDive && this.pending.length) this.life.reset(this.log.ids,t);
+      if(this.pending.length || this.extraThisDive) this.life.reset(this.log.ids,t);
       this.submersed=false;
       this.startAttempt();
     }
-    const goals=this.log.rule.goals;
-    const counts=this.counts;
     const quiet=this.log.task==='quiet';
     const clocked=this.log.oneDive && near && under && !this.log.finished;
     const limit=gauge+(this.log.bonuses.endurance?4:0);
@@ -166,28 +177,23 @@ export class ShoreCatch {
     }
     this.air.hidden=!clocked;
     if(clocked)this.fill.style.width=100*Math.max(0,1-this.attempt/limit)+'%';
-    const hunting=near&&under&&!this.log.finished&&!this.exhausted&&!(quiet&&this.life.escapes>this.escapedAt);
-    this.life.update(t,this.view,speed,hunting,hunting ? {
-      bonuses:this.log.bonuses,
-      followTrail:this.log.task==='trail',
-      protectAll:quiet,
-      available:(kind,id)=>counts[kind]<goals[kind]&&this.log.allows(id)
-        &&(this.log.task!=='split'||kind==='crab'||counts.crab>=goals.crab),
-      visible: point=>this.aim(point),
-    } : undefined);
-    if(quiet&&hunting&&this.life.escapes>this.escapedAt)this.flash(t,'↑');
+    const escapes = this.life.escapes;
+    this.life.update(t,this.view,wake,{bonuses:this.log.bonuses,project:this.project});
+    if(quiet&&clocked&&escapes===this.escapedAt&&this.life.escapes>escapes)this.flash(t,'↑');
     const target=this.life.target;
     this.cue.hidden=!target;
     if(target) {
-      if(this.focus!==target.id) this.settled=0;
+      if(this.focus!==target.id) {
+        this.settled=0;
+        this.cue.setAttribute('aria-label','捕捞'+names[target.kind]);
+      }
       this.focus=target.id;
-      const [x,y]=this.project(target.point);
-      const attentive=Math.abs(x)<.43&&Math.abs(y+.15)<.44;
-      this.settled=turning||speed>.34||!attentive?0:this.settled+dt;
+      const [x,y]=target.screen;
+      this.settled=turning||speed>.39||!target.settled?0:this.settled+dt;
       this.cue.style.left=50+x*50+'%';
       this.cue.style.top=50-y*50+'%';
-      this.cue.style.setProperty('--lock',Math.min(1,this.settled/.57).toFixed(3));
-      if(this.settled>=.57) this.capture(t);
+      this.cue.style.setProperty('--lock',Math.min(1,this.settled/.62).toFixed(3));
+      if(this.settled>=.62) this.capture(t);
     } else {
       this.focus=undefined;
       this.settled=0;

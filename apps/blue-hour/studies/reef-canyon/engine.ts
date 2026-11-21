@@ -26,7 +26,7 @@ declare const REEF_CROP_KELP_ATLAS: boolean|undefined;
 const textureAssets=typeof REEF_TEXTURE_ASSETS==='undefined'?{}:REEF_TEXTURE_ASSETS;
 const kelpAtlasScale=typeof REEF_CROP_KELP_ATLAS!=='undefined'&&REEF_CROP_KELP_ATLAS?2:1;
 type Shader=Parameters<TT.Material['onBeforeCompile']>[0];
-type HabitatLod={near:TT.Mesh;far:TT.Mesh;bounds:TT.Box3};
+type HabitatLod={near:TT.Mesh;far:TT.Mesh;bounds:TT.Box3;grass:boolean};
 export interface View{pos:[number,number,number];yaw:number;pitch:number;}
 const water=`uniform sampler2D uWaterNoise;uniform float uOceanTime;
 vec3 waterLight(vec3 ray){float up=clamp(ray.y*.5+.5,0.,1.);float mu=max(dot(ray,normalize(vec3(-.45,.86,-.25))),0.);return mix(vec3(.003,.040,.075),vec3(.045,.31,.39),pow(up,1.8))+vec3(.13,.18,.17)*pow(mu,32.);}
@@ -38,7 +38,7 @@ float tipMotion=plantFlex*min(.078,h*.11);transformed.x+=tipMotion*sin(phase*1.5
 vec3 toEye=transformed-uEye;float dist=length(toEye);if(dist<1.1&&plantFlex>.1)transformed+=normalize(toEye+vec3(.001,0.,0.))*(1.1-dist)*plantFlex*.7;`;
 export class CanyonRenderer{
  mode='webgl' as const;quality=1;drawCalls=0;triangles=0;shadowUpdates=0;shadowDraws=0;ready:Promise<void>;
- private gpu:TT.WebGLRenderer;private scene=new T.Scene();private camera=new T.PerspectiveCamera(62,1,.12,240);private sun=new T.DirectionalLight(0xffefda,2.78);private time={value:0};private eye={value:new T.Vector3()};private caustic={value:null as TT.Texture|null};private atlas={value:null as TT.Texture|null};private rockTexture={value:null as TT.Texture|null};private rockRelief={value:null as TT.Texture|null};private sandTexture={value:null as TT.Texture|null};private sandRelief={value:null as TT.Texture|null};private generated=coldSmokeTextures();private terrainGroup:TT.Group;private ocean:OceanTiles;private life:SeaLife;private coral!:TT.MeshStandardMaterial;
+ private gpu:TT.WebGLRenderer;private scene=new T.Scene();private underwaterScene=new T.Group();private camera=new T.PerspectiveCamera(62,1,.12,240);private sun=new T.DirectionalLight(0xffefda,2.78);private time={value:0};private eye={value:new T.Vector3()};private caustic={value:null as TT.Texture|null};private atlas={value:null as TT.Texture|null};private rockTexture={value:null as TT.Texture|null};private rockRelief={value:null as TT.Texture|null};private sandTexture={value:null as TT.Texture|null};private sandRelief={value:null as TT.Texture|null};private generated=coldSmokeTextures();private terrainGroup:TT.Group;private ocean:OceanTiles;private life:SeaLife;private coral!:TT.MeshStandardMaterial;
  get lifeCounts(){return this.life.sightings;}
  get maxWildlifeHeight(){
   let height=this.life.maxSwimmerHeight;
@@ -68,7 +68,7 @@ export class CanyonRenderer{
  private textures:TT.Texture[]=[];private geometries:TT.BufferGeometry[]=[];private materials:TT.Material[]=[];private lightDir=new T.Vector3(-.45,.86,-.25).normalize();private lightX=new T.Vector3().crossVectors(new T.Vector3(0,1,0),this.lightDir).normalize();private lightY=new T.Vector3().crossVectors(this.lightDir,this.lightX);private scratch=new T.Vector3();private center=new T.Vector3();private look=new T.Vector3();
  constructor(public canvas:HTMLCanvasElement,onBreath?:(side:number)=>void){const context=canvas.getContext('webgl2',{alpha:false,antialias:true,powerPreference:'low-power'})||canvas.getContext('webgl',{alpha:false,antialias:true,powerPreference:'low-power'});if(!context)throw Error('WebGL unavailable');if(!('texImage3D' in context)&&!context.getExtension('OES_standard_derivatives'))throw Error('WebGL derivatives unavailable');
   this.gpu=new T.WebGLRenderer({canvas,context:context as WebGLRenderingContext,antialias:true,alpha:false});this.gpu.outputColorSpace=T.SRGBColorSpace;this.gpu.toneMapping=T.ACESFilmicToneMapping;this.gpu.toneMappingExposure=1.08;this.gpu.shadowMap.enabled=true;this.gpu.shadowMap.autoUpdate=false;this.gpu.shadowMap.type=T.PCFShadowMap;
-  this.scene.add(new T.HemisphereLight(0xb3e5f2,0x697e75,1.70));this.sun.castShadow=true;this.sun.shadow.mapSize.set(1536,1536);Object.assign(this.sun.shadow.camera,{left:-22,right:22,top:22,bottom:-22,near:.5,far:100});this.sun.shadow.normalBias=.018;this.sun.shadow.bias=-.00016;this.scene.add(this.sun,this.sun.target);this.textures.push(...Object.values(this.generated));
+  this.scene.add(new T.HemisphereLight(0xb3e5f2,0x697e75,1.70));this.sun.castShadow=true;this.sun.shadow.mapSize.set(1536,1536);Object.assign(this.sun.shadow.camera,{left:-18,right:18,top:18,bottom:-18,near:.5,far:100});this.sun.shadow.normalBias=.010;this.sun.shadow.bias=-.00010;this.scene.add(this.sun,this.sun.target,this.underwaterScene);this.textures.push(...Object.values(this.generated));
   const skyMaterial=new T.ShaderMaterial({uniforms:{uWaterNoise:{value:this.generated.noise},uOceanTime:this.time},vertexShader:'varying vec3 ray;void main(){ray=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`varying vec3 ray;${water}void main(){vec3 direction=normalize(ray);vec3 sky=waterLight(direction);
 vec3 airSky=mix(vec3(.51,.68,.72),vec3(.07,.27,.43),smoothstep(-.05,.85,direction.y));
 sky=mix(sky,airSky,smoothstep(8.99,9.17,cameraPosition.y));
@@ -85,12 +85,12 @@ gl_FragColor=vec4(sky,1.);\n#include <tonemapping_fragment>\n#include <colorspac
   this.wreck.add(this.barnacleGrowth);
   this.geometries.push(this.barnacleGrowth.geometry);
   for(const obj of this.terrainGroup.children)if(obj.userData.reef)(obj as TT.Mesh).material=this.cliff;
-  this.scene.add(this.terrainGroup);this.geology(this.cliff,false);this.geology(this.sand,true);
-  this.jellies=new MoonJellies(this.scene,water,this.time);
+  this.underwaterScene.add(this.terrainGroup);this.geology(this.cliff,false);this.geology(this.sand,true);
+  this.jellies=new MoonJellies(this.underwaterScene,water,this.time);
   const livingTissue=this.anemoneMaterial();
-  this.anemones=new ReefAnemones(this.scene,this.terrainGroup,livingTissue,this.depthMaterial(anemoneMotion,false));
-  const tm=this.material(0xffffff,.5);this.turtle=new T.Mesh(this.packed(turtleArt),tm);this.turtle.castShadow=this.turtle.receiveShadow=true;this.turtle.onBeforeShadow=()=>this.shadowDraws++;this.animateMaterial(tm,turtleDeform,this.turtle,'turtle');this.scene.add(this.turtle);this.turtle.geometry.computeBoundingBox();const box=this.turtle.geometry.boundingBox!;this.turtleRadius=swimmerExtent(this.turtle.geometry,.21*Math.max(0,box.max.z-.70,-box.min.z-.70));const half=box.getSize(new T.Vector3()).multiplyScalar(.5).add(new T.Vector3(.12,.48,.12));movingVolumes.push({center:this.turtle.position,half,rotation:this.turtle.quaternion});
-  const fm=this.material(0xffffff,.52),fg=this.packed(fishArt);this.clownRadius=swimmerExtent(fg,.23*Math.max(0,-fg.boundingBox!.min.x)**1.3);for(let i=0;i<9;i++){const mesh=new T.Mesh(fg,fm);mesh.scale.setScalar(.43+(i%3)*.10);mesh.receiveShadow=true;mesh.castShadow=i<3;mesh.userData.phase=i*1.73;this.fish.push(mesh);this.scene.add(mesh);const bounds=fg.boundingBox||new T.Box3().setFromBufferAttribute(fg.attributes.position as TT.BufferAttribute),half=bounds.getSize(new T.Vector3()).multiplyScalar(mesh.scale.x*.5).addScalar(.08);movingVolumes.push({center:mesh.position,half,rotation:mesh.quaternion});}this.animateMaterial(fm,fishDeform,null,'fish');for(const fish of this.fish)fish.customDepthMaterial=this.depthMaterial(fishDeform,false);
+  this.anemones=new ReefAnemones(this.underwaterScene,this.terrainGroup,livingTissue,this.depthMaterial(anemoneMotion,false));
+  const tm=this.material(0xffffff,.5);this.turtle=new T.Mesh(this.packed(turtleArt),tm);this.turtle.castShadow=this.turtle.receiveShadow=true;this.turtle.onBeforeShadow=()=>this.shadowDraws++;this.animateMaterial(tm,turtleDeform,this.turtle,'turtle');this.underwaterScene.add(this.turtle);this.turtle.geometry.computeBoundingBox();const box=this.turtle.geometry.boundingBox!;this.turtleRadius=swimmerExtent(this.turtle.geometry,.21*Math.max(0,box.max.z-.70,-box.min.z-.70));const half=box.getSize(new T.Vector3()).multiplyScalar(.5).add(new T.Vector3(.12,.48,.12));movingVolumes.push({center:this.turtle.position,half,rotation:this.turtle.quaternion});
+  const fm=this.material(0xffffff,.52),fg=this.packed(fishArt);this.clownRadius=swimmerExtent(fg,.23*Math.max(0,-fg.boundingBox!.min.x)**1.3);for(let i=0;i<9;i++){const mesh=new T.Mesh(fg,fm);mesh.scale.setScalar(.43+(i%3)*.10);mesh.receiveShadow=mesh.castShadow=true;mesh.userData.phase=i*1.73;this.fish.push(mesh);this.underwaterScene.add(mesh);const bounds=fg.boundingBox||new T.Box3().setFromBufferAttribute(fg.attributes.position as TT.BufferAttribute),half=bounds.getSize(new T.Vector3()).multiplyScalar(mesh.scale.x*.5).addScalar(.08);movingVolumes.push({center:mesh.position,half,rotation:mesh.quaternion});}this.animateMaterial(fm,fishDeform,null,'fish');for(const fish of this.fish)fish.customDepthMaterial=this.depthMaterial(fishDeform,false);
   const dolphinMat=this.material(0xffffff,.53),conchMat=this.material(0xffffff,.72);
   const starMat=this.material(0xfff7f0,.80),bottomMat=this.material(0xf0e9df,.83),tangMat=this.material(0xffffff,.48);
   tangMat.side=T.DoubleSide;tangMat.alphaTest=.42;
@@ -103,22 +103,22 @@ gl_FragColor=vec4(sky,1.);\n#include <tonemapping_fragment>\n#include <colorspac
   this.animateMaterial(schoolMat,shoalStroke,null,'silver-school');
   const star=decodeAuditedGeometry(auditedModels.star);
   const liveShell=decodeAuditedGeometry(auditedModels.scallop);
-  liveShell.rotateX(Math.PI);
   const bottom={scallop:decodeAuditedGeometry(auditedModels.scallop),
     cucumber:decodeAuditedGeometry(auditedModels.cucumber)};
   const tang=decodeAuditedGeometry(auditedModels.tang),butterfly=decodeAuditedGeometry(auditedModels.butterfly);
   const herring=decodeAuditedGeometry(auditedModels.herring);
   this.geometries.push(...Object.values(bottom),star,tang,butterfly,herring);
-  this.life=new SeaLife(this.scene,bottomMat,
+  this.life=new SeaLife(this.underwaterScene,bottomMat,
     {material:dolphinMat,geometry:this.art(dolphinModel),depth:this.depthMaterial(dolphinStroke,false)},
     {material:conchMat,geometry:this.art(conchModel)},{material:starMat,geometry:star},bottom,
-    {material:tangMat,geometry:tang},{material:butterflyMat,geometry:butterfly},{material:schoolMat,geometry:herring});
+    {material:tangMat,geometry:tang},{material:butterflyMat,geometry:butterfly},{material:schoolMat,geometry:herring},
+    this.depthMaterial(reefFishStroke,false),this.depthMaterial(shoalStroke,false));
   const urchinMat=this.material(0xf5c0a9,.73),abaloneMat=this.material(0xffffff,.65),eelMat=this.material(0xffffff,.44);
   const eelGeometry=gardenEelGeometry();
   this.geometries.push(eelGeometry);
   eelMat.vertexColors=true;
   this.animateMaterial(eelMat,eelMotion,null,'garden-eel');
-  this.discoveries=new ReefDiscoveries(this.scene,this.terrainGroup,{
+  this.discoveries=new ReefDiscoveries(this.underwaterScene,this.terrainGroup,{
    urchin:{geometry:this.packed(auditedModels.urchin),material:urchinMat},
    abalone:{geometry:this.packed(auditedModels.abalone),material:abaloneMat},
   },eelGeometry,eelMat,this.depthMaterial(eelMotion,false));
@@ -127,12 +127,12 @@ gl_FragColor=vec4(sky,1.);\n#include <tonemapping_fragment>\n#include <colorspac
   this.sediment=new Sediment(this.time,this.bubbles.pixelHeight);
   const crab=decodeAuditedGeometry(auditedModels.crab);
   const crabMaterial=this.material(0xffffff,.61);
-  this.shallow=new ShallowLife(this.scene,crab,crabMaterial,liveShell,bottomMat,this.material(0xb29471,.66),this.sediment);
-  this.scene.add(this.sediment.mesh);
+  this.shallow=new ShallowLife(this.underwaterScene,crab,crabMaterial,liveShell,bottomMat,this.material(0xb29471,.66),this.sediment);
+  this.underwaterScene.add(this.sediment.mesh);
   const octopusSkin=this.material(0xffffff,.57);
   octopusSkin.vertexColors=true;
   chromatophores(octopusSkin);
-  this.octopus=new ReefOctopus(this.scene,octopusSkin,this.material(0xb89478,.68),this.material(0x1b100d,.31),
+  this.octopus=new ReefOctopus(this.underwaterScene,octopusSkin,this.material(0xb89478,.68),this.material(0x1b100d,.31),
     this.material(0xb07534,.52));
   this.geometries.push(...this.octopus.geometries);
   this.geometries.push(crab,liveShell,this.sediment.mesh.geometry);
@@ -140,7 +140,7 @@ gl_FragColor=vec4(sky,1.);\n#include <tonemapping_fragment>\n#include <colorspac
 
   this.exhalation=new DiverBubbles(this.time,this.eye,this.bubbles.pixelHeight,onBreath);
   this.geometries.push(this.bubbles.mesh.geometry,this.exhalation.mesh.geometry);this.materials.push(this.bubbles.mesh.material,this.exhalation.mesh.material);
-  this.scene.add(this.plankton,this.bubbles.mesh,this.exhalation.mesh);this.surface();this.advance(0,{pos:[1.5,-8,17],yaw:0,pitch:0});this.resize();
+  this.underwaterScene.add(this.plankton,this.bubbles.mesh,this.exhalation.mesh);this.surface();this.advance(0,{pos:[1.5,-8,17],yaw:0,pitch:0});this.resize();
   this.ready=this.load({tm,fm,dolphinMat,conchMat,starMat,bottomMat,tangMat,butterflyMat,schoolMat,urchinMat,abaloneMat,eelMat,wreckMat,crabMaterial});
  }
  private material(color:number,roughness:number){const m=new T.MeshStandardMaterial({color,roughness,metalness:0});this.materials.push(m);this.lightWater(m);return m;}
@@ -362,7 +362,7 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
    branching:{near:[branching],far:[branchingFar],material:this.branchingCoral},
   };
   const plantDepth=this.depthMaterial('',true),pose=new T.Object3D();
-  return new OceanTiles(this.scene,(tx,tz)=>{
+  return new OceanTiles(this.underwaterScene,(tx,tz)=>{
    const group=new T.Group(),floor=new T.Mesh(bedTile(tx,tz),this.sand);
    floor.receiveShadow=true;group.add(floor);
    const owned:TT.BufferGeometry[]=[floor.geometry],instances:TT.InstancedMesh[]=[];
@@ -413,12 +413,13 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
     };
     const high=create(near),low=create(far);
     for(const {mesh} of [high,low]){
-     mesh.receiveShadow=true;mesh.castShadow=kind!=='seagrass';
-     if(kind==='kelp')mesh.customDepthMaterial=plantDepth;
+     mesh.name=kind;
+     mesh.receiveShadow=mesh.castShadow=true;
+     if(kind==='kelp'||kind==='seagrass')mesh.customDepthMaterial=plantDepth;
      group.add(mesh);
     }
     low.mesh.visible=false;
-    const lod={near:high.mesh,far:low.mesh,bounds:high.bounds};
+    const lod={near:high.mesh,far:low.mesh,bounds:high.bounds,grass:kind==='seagrass'};
     lods.push(lod);this.habitatLods.add(lod);
    }
    for(const benthic of this.life.bottomForTile(tx,tz,plants)){
@@ -481,20 +482,24 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
     vec3 col=mix(reflected,transmitted,.34+.66*cap);
     float fade=exp(-length(wp-cameraPosition)*.009);
     float opacity=fade*(.70+.13*cap);
-    if(cameraPosition.y>9.){
+    if(cameraPosition.y>=9.){
       vec2 front=texture2D(uSurfaceDetail,p*.32+ripples*.11+speed*1.67).rg-.5;
-      vec3 surfaceNormal=normalize(vec3(slope.x*1.45+front.x*.21,1.,slope.y*1.4+front.y*.21));
-      float facing=max(0.,dot(-V,surfaceNormal));
-      float fresnel=.026+.974*pow(1.-facing,4.7);
+      vec2 chop=texture2D(uSurfaceDetail,mat2(.77,-.64,.64,.77)*p*.61+speed.yx*2.7).rg-.5;
+      vec3 surfaceNormal=normalize(vec3(slope.x*1.38+front.x*.18+chop.x*.075,1.,slope.y*1.42+front.y*.18+chop.y*.075));
+      float facing=clamp(dot(-V,surfaceNormal),0.,1.);
+      float fresnel=.026+.974*pow(1.-facing,4.8);
       vec3 reflectedRay=reflect(V,surfaceNormal);
-      vec3 horizon=mix(vec3(.43,.66,.72),vec3(.11,.33,.49),smoothstep(.02,.91,reflectedRay.y));
+      vec3 horizon=vec3(.51,.68,.72);
+      vec3 reflectedSky=mix(horizon,vec3(.08,.27,.43),smoothstep(0.,.69,reflectedRay.y));
       vec3 sun=normalize(vec3(-.45,.86,-.25));
-      float glint=pow(max(0.,dot(reflectedRay,sun)),52.);
-      float scatter=(.55+.45*longWave.z)*.09;
+      float towardSun=max(0.,dot(reflectedRay,sun));
+      float glint=.19*pow(towardSun,22.)+.92*pow(towardSun,142.);
       float distance=length(wp-cameraPosition);
-      float through=exp(-distance*.093);
-      col=mix(vec3(.016,.19,.218),horizon,fresnel)+vec3(.86,.84,.66)*glint+vec3(.14,.38,.40)*scatter;
-      opacity=clamp(.31+fresnel*.52+(1.-through)*.42+glint*.50,.28,.98);
+      float crest=clamp(.13+longWave.z*.28+dot(front,vec2(.42,.32)),0.,1.);
+      vec3 sea=mix(vec3(.013,.111,.156),vec3(.031,.245,.284),crest);
+      col=mix(sea,reflectedSky,clamp(fresnel+.10,0.,1.))+vec3(1.,.89,.68)*glint;
+      col=mix(col,horizon,smoothstep(25.,185.,distance));
+      opacity=1.;
     }
     gl_FragColor=vec4(col,opacity);
     #include <tonemapping_fragment>
@@ -504,7 +509,7 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
   });
   this.materials.push(material);this.geometries.push(geometry);
   this.waterSurface=new T.Mesh(geometry,material);
-  this.waterSurface.position.y=9;
+  this.waterSurface.position.y=shallowSite.waterline;
   this.scene.add(this.waterSurface);
  }
  private async load(materials:Record<'tm'|'fm'|'dolphinMat'|'conchMat'|'starMat'|'bottomMat'|'tangMat'|'butterflyMat'|'schoolMat'|'urchinMat'|'abaloneMat'|'eelMat'|'wreckMat'|'crabMaterial',TT.MeshStandardMaterial>){
@@ -579,18 +584,38 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
    f.visible=swimmerBelowSurface(f.position.y,radius);
   }
  }
- render(v:View,t:number,scuba=true){if(scuba)this.exhalation.update(t,v);else if(this.exhalation.emitted)this.exhalation.reset();this.time.value=t;this.camera.position.set(...v.pos);this.sky.position.copy(this.camera.position);this.waterSurface.position.x=v.pos[0];this.waterSurface.position.z=v.pos[2];this.eye.value.copy(this.camera.position);this.look.set(Math.sin(v.yaw)*Math.cos(v.pitch),Math.sin(v.pitch),-Math.cos(v.yaw)*Math.cos(v.pitch)).add(this.camera.position);this.camera.lookAt(this.look);
+ aim(v:View) {
+  this.camera.position.set(...v.pos);
+  this.look.set(Math.sin(v.yaw)*Math.cos(v.pitch),Math.sin(v.pitch),-Math.cos(v.yaw)*Math.cos(v.pitch)).add(this.camera.position);
+  this.camera.lookAt(this.look);
+  this.camera.updateMatrixWorld();
+ }
+ render(v:View,t:number,scuba=true){
+  if(scuba)this.exhalation.update(t,v);
+  else if(this.exhalation.emitted)this.exhalation.reset();
+  this.aim(v);
+  this.time.value=t;
+  this.sky.position.copy(this.camera.position);
+  this.waterSurface.position.x=v.pos[0];
+  this.waterSurface.position.z=v.pos[2];
+  this.underwaterScene.visible=v.pos[1]<shallowSite.waterline;
+  this.waterSurface.renderOrder=this.underwaterScene.visible?0:10;
+  this.eye.value.copy(this.camera.position);
   const habitatDetail=this.quality===0?7.5:11;
   for(const lod of this.habitatLods){
    const distance=lod.bounds.distanceToPoint(this.camera.position);
    lod.near.visible=distance<habitatDetail;
    lod.far.visible=distance>=habitatDetail&&distance<60;
+   lod.far.castShadow=!lod.grass||distance<15;
   }
   for(const r of this.terrainGroup.children)if(r.userData.reef||r.userData.wreck)
    r.visible=(r.userData.bounds as TT.Box3).distanceToPoint(this.camera.position)<76;
-  this.barnacleGrowth.visible=this.barnacleGrowth.userData.shells>0
-    &&(this.wreck.userData.bounds as TT.Box3).distanceToPoint(this.camera.position)<17;
-  this.center.set(v.pos[0]+Math.sin(v.yaw)*12,-6,v.pos[2]-Math.cos(v.yaw)*12);const size=44/this.sun.shadow.mapSize.x,lx=Math.round(this.center.dot(this.lightX)/size)*size,ly=Math.round(this.center.dot(this.lightY)/size)*size,lz=this.center.dot(this.lightDir);this.sun.target.position.copy(this.lightX).multiplyScalar(lx).addScaledVector(this.lightY,ly).addScaledVector(this.lightDir,lz);this.sun.position.copy(this.sun.target.position).addScaledVector(this.lightDir,60);this.gpu.shadowMap.needsUpdate=true;this.shadowUpdates++;this.gpu.render(this.scene,this.camera);this.triangles=this.gpu.info.render.triangles;this.drawCalls=this.gpu.info.render.calls;
+  const wreckDistance=(this.wreck.userData.bounds as TT.Box3).distanceToPoint(this.camera.position);
+  this.barnacleGrowth.visible=this.barnacleGrowth.userData.shells>0&&wreckDistance<17;
+  this.barnacleGrowth.castShadow=wreckDistance<7;
+  const x=v.pos[0]+Math.sin(v.yaw)*9,z=v.pos[2]-Math.cos(v.yaw)*9;
+  this.center.set(x,Math.min(v.pos[1],sandFloor(x,z)+2),z);
+  const size=36/this.sun.shadow.mapSize.x,lx=Math.round(this.center.dot(this.lightX)/size)*size,ly=Math.round(this.center.dot(this.lightY)/size)*size,lz=this.center.dot(this.lightDir);this.sun.target.position.copy(this.lightX).multiplyScalar(lx).addScaledVector(this.lightY,ly).addScaledVector(this.lightDir,lz);this.sun.position.copy(this.sun.target.position).addScaledVector(this.lightDir,60);this.gpu.shadowMap.needsUpdate=true;this.shadowUpdates++;this.gpu.render(this.scene,this.camera);this.triangles=this.gpu.info.render.triangles;this.drawCalls=this.gpu.info.render.calls;
  }
  project(p:[number,number,number]):[number,number,number]{this.scratch.set(...p).sub(this.camera.position);const d=this.scratch.dot(this.camera.getWorldDirection(this.look));this.scratch.set(...p).project(this.camera);return [this.scratch.x,this.scratch.y,d];}
  resize(){const w=this.canvas.clientWidth||innerWidth,h=this.canvas.clientHeight||innerHeight,cap=this.quality===0?650000:1100000;this.gpu.setPixelRatio(Math.min(devicePixelRatio||1,this.quality===0?1:1.25,Math.sqrt(cap/(w*h))));this.gpu.setSize(w,h,false);this.bubbles.pixelHeight.value=this.gpu.getDrawingBufferSize(new T.Vector2()).y;this.camera.aspect=w/h;this.camera.updateProjectionMatrix();}

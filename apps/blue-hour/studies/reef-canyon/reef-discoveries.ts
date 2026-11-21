@@ -109,7 +109,7 @@ export class ReefDiscoveries {
   sheltered=0;
   nearestExposure=-1;
 
-  constructor(scene:TT.Scene,terrain:TT.Group,shells:Record<ShellKind,ShellModel>,
+  constructor(scene:TT.Object3D,terrain:TT.Group,shells:Record<ShellKind,ShellModel>,
       eelGeometry:TT.BufferGeometry,eelMaterial:TT.MeshStandardMaterial,eelDepth:TT.MeshDepthMaterial){
     const ray=new T.Raycaster();
     for(const [id,[x,z,,height]] of rockSpecs.entries()){

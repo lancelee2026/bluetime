@@ -35,6 +35,18 @@ try{
     await page.goto(base);
     await page.waitForFunction(()=>document.body.dataset.ready==='true');
     assert.equal(await page.evaluate(()=>window.voices.length),0);
+    const sound=page.getByRole('button',{name:'水下音效'});
+    await sound.click();
+    assert.equal(await sound.getAttribute('aria-pressed'),'false');
+    assert.equal(await sound.getAttribute('data-state'),'off');
+    assert.equal(await sound.locator('.sound-waves').isVisible(),false);
+    assert.equal(await sound.locator('.sound-mute').isVisible(),true);
+    assert.equal(await page.evaluate(()=>window.voices.length),0);
+    await sound.click();
+    assert.equal(await sound.getAttribute('aria-pressed'),'true');
+    assert.equal(await sound.getAttribute('data-state'),'on');
+    assert.equal(await sound.locator('.sound-waves').isVisible(),true);
+    assert.equal(await sound.locator('.sound-mute').isVisible(),false);
     await page.mouse.move(width*.50,height*.26);
     await page.mouse.down();
     await page.mouse.move(width*.50,height*.26+106,{steps:12});

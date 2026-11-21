@@ -152,7 +152,7 @@ export class ReefAnemones {
   readonly specimens:{mesh:TT.Mesh;normal:TT.Vector3;rock:number;first:TT.Vector3;variant:number}[]=[];
   private readonly eye=new T.Vector3();
 
-  constructor(private readonly scene:TT.Scene,terrain:TT.Group,
+  constructor(private readonly scene:TT.Object3D,terrain:TT.Group,
       material:TT.MeshStandardMaterial,depth:TT.MeshDepthMaterial){
     const ray=new T.Raycaster();
     for(const site of sites){

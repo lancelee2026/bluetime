@@ -53,6 +53,17 @@ log.chooseTask('quiet');
 assert.deepEqual(log.ids,[],'replay resets only the selected task');
 assert.equal(log.score,695);
 
+const incidental = new CatchLog();
+await incidental.load();
+incidental.chooseTask('split');
+const extraBefore = incidental.score;
+assert.equal(incidental.recordExtra({id:'s2',kind:'scallop'}),10);
+assert.equal(incidental.recordExtra({id:'s2',kind:'scallop'}),0);
+assert.deepEqual(incidental.ids,[]);
+const split = incidental.finishDive(['c2','s2','s5']);
+assert(split.task);
+assert.equal(incidental.score-extraBefore,115,'an extra and a subsequent goal only award base points once');
+await split.saved;
 await log.finishDive([]).saved;
 const keys = [...storage.keys()];
 storage.set(keys[0],'{incomplete');

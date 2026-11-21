@@ -22,6 +22,8 @@ const compact=args.includes('--compact');
 const sandTrial=args.includes('--sand-trial');
 const sandOnly=args.includes('--sand-only');
 const snorkelFauna=args.includes('--snorkel-fauna');
+const shoreQA=args.includes('--shore-qa');
+const shadows=args.includes('--shadows');
 const baseline=args.includes('--baseline');
 const origin=new URL(process.env.REEF_URL||'http://127.0.0.1:8772/');
 const evidence=resolve(args.find(arg=>!arg.startsWith('--'))||resolve(here,spread?'evidence/habitats':discoveries?'evidence/discoveries':materials?'evidence/materials':benthic?'evidence/benthic':swimmers?'evidence/swimmers':additions?'evidence/additions':anemones?'evidence/anemones':'evidence/art'));
@@ -29,12 +31,13 @@ await mkdir(evidence,{recursive:true});
 const source=await readFile(resolve(here,'main.ts'),'utf8');
 const inspection=`
 import * as T from 'three';
-import {rockField,rockSpecs} from './landscape';
-import {sectorPlants} from './open-water';
+import {floorAt,rockField,rockSpecs} from './landscape';
+import {sectorPlants,shallowSite} from './open-water';
 import {firstEelBed} from './reef-discoveries';
 import {jellySites} from './moon-jellies';
 (window as any).__inspectArt=(kind:string, side:number, close:boolean)=>{
   paused=true;t=3.2;
+  document.querySelector<HTMLButtonElement>('#swim-guide')!.hidden=true;
   view.pos=[1.5,-12.3,17];view.yaw=0;view.pitch=0;
   const habitats:Record<string,number[]>={entry:[1.5,17,-.04],route:[0,-27,-.10],east:[24,-39,-.50],
     west:[-38,-27,.31],shelf:[33,-91,-.2],distant:[56,-118,.21]};
@@ -56,7 +59,11 @@ import {jellySites} from './moon-jellies';
     scallop:[-.15,6.7,.07,.52],cucumber:[3.7,4.5,.16,.87]};
   const animals:Record<string,any>={turtle:rr.turtle,dolphin:life.dolphin[0],clown:rr.fish[1],
     tang:life.reefFish[0],butterfly:life.reefFish[1]};
-  if(kind==='crab'||kind==='live-scallop'||kind==='octopus'){
+  if(kind==='above-water'){
+    subject=new T.Vector3(.68,8.75,30.8);
+    offset=new T.Vector3(0,.47,10.5);
+    diameter=10;
+  }else if(kind==='crab'||kind==='live-scallop'||kind==='octopus'){
     const group=kind==='octopus'?rr.octopus.group:rr.shallow.group.children[kind==='crab'?0:1];
     subject=group.position.clone().add(new T.Vector3(0,kind==='octopus'?.24:.10,0));
     offset=new T.Vector3(side*(kind==='octopus'?1.05:.45),kind==='octopus'?.80:1.36,side*1.65);
@@ -160,12 +167,13 @@ import {jellySites} from './moon-jellies';
   if(!close)offset.multiplyScalar(1.6);
   view.pos=subject.clone().add(offset).toArray();
   if(kind==='open-water'||kind.startsWith('wreck')||kind.startsWith('jelly'))for(let i=0;i<25;i++)renderer.advance(t,view);
-  collide(view.pos);
+  collide(view.pos,view.pos,9.22);
   if(kind==='crab'||kind==='live-scallop'||kind==='octopus') {
-    rr.shallow.update(t,view,0,false);
+    rr.shallow.update(t,view,0,{bonuses:{crab:false,scallop:false},project:()=>[0,0,0]});
     for(let i=0;i<25;i++)renderer.advance(t,view);
   }
   if(kind.startsWith('anemone'))for(let i=0;i<25;i++)renderer.advance(t,view);
+  (window as any).__visualSubject=subject.clone();
   const delta=subject.clone().sub(new T.Vector3(...view.pos));
   view.yaw=Math.atan2(delta.x,-delta.z);view.pitch=Math.atan2(delta.y,Math.hypot(delta.x,delta.z));
   rr.camera.fov=close?Math.min(62,Math.max(7,77*diameter/delta.length())):62;
@@ -173,6 +181,61 @@ import {jellySites} from './moon-jellies';
   rr.render(view,t);
   document.querySelector('#depth')!.textContent=(9-view.pos[1]).toFixed(1)+' m';
   return {clearance:meshClearance(view.pos),position:view.pos,fov:rr.camera.fov,triangles:renderer.triangles};
+};
+(window as any).__previewShore=(id:string, distance:number, pitchOffset=0)=>{
+  const animal=(renderer.shallow as any).animals.find((animal:any)=>animal.id===id);
+  const {x,y,z}=animal.group.position;
+  view.pos=[x,y+1.48,z+distance];
+  view.yaw=0;
+  view.pitch=Math.atan2(-1.34,distance)+pitchOffset;
+  const camera=(renderer as any).camera;
+  camera.fov=62;camera.updateProjectionMatrix();
+  renderer.aim(view);
+  wake();paused=false;
+};
+(window as any).__shoreJoint=(id:string)=>{
+  const animal=(renderer.shallow as any).animals.find((animal:any)=>animal.id===id);
+  const [upper,lower]=animal.group.children[0].children[0].children;
+  return {gap:upper.getWorldPosition(new T.Vector3()).distanceTo(lower.getWorldPosition(new T.Vector3())),
+    angle:upper.rotation.x-lower.rotation.x};
+};
+(window as any).__toggleShadow=(withShadow:boolean)=>{
+  const rr=renderer as any;
+  rr.sun.castShadow=withShadow;
+  rr.render(view,t,false);
+};
+(window as any).__hideSpecimenShadow=(kind:string)=>{
+  const subject=(window as any).__visualSubject as T.Vector3;
+  const scene=(renderer as any).underwaterScene;
+  const name=kind==='conch'?'seabed-conch':kind==='star'?'seabed-star':'seabed-shells';
+  const candidates:any[]=[];
+  scene.traverseVisible((o:any)=>{
+    if(o.name===name&&o.castShadow){
+      o.geometry.computeBoundingBox();
+      candidates.push(o);
+    }
+  });
+  candidates.sort((a,b)=>a.geometry.boundingBox.distanceToPoint(subject)-b.geometry.boundingBox.distanceToPoint(subject));
+  if(!candidates.length)throw Error('Missing shadow caster '+name);
+  const target=candidates[0];
+  target.castShadow=false;
+  renderer.render(view,t,false);
+  target.castShadow=true;
+};
+(window as any).__inspectSurface=(above:boolean, showReef:boolean)=>{
+  paused=true;
+  t=6.7;
+  document.querySelector<HTMLButtonElement>('#swim-guide')!.hidden=true;
+  document.querySelector('#depth')!.textContent=above?'0.0 m':'0.5 m';
+  view.pos=[shallowSite.x,shallowSite.waterline+(above?.22:-.46),shallowSite.z+3.65];
+  view.yaw=0;view.pitch=-.08;
+  const rr=renderer as any;
+  rr.camera.fov=62;rr.camera.updateProjectionMatrix();
+  for(let i=0;i<15;i++)renderer.advance(t,view);
+  const visible=rr.underwaterScene.children.filter((mesh:any)=>mesh.visible);
+  if(!showReef)for(const mesh of visible)mesh.visible=false;
+  rr.render(view,t,false);
+  if(!showReef)for(const mesh of visible)mesh.visible=true;
 };
 (window as any).__inspectAnemones=()=>{
   const {anemones,terrainGroup}=renderer as any;
@@ -324,7 +387,107 @@ try{
   });
   await page.goto(origin.href);
   await page.waitForFunction(()=>document.body.dataset.ready==='true');
-  if(swimmers){
+  if(shoreQA) {
+    const checkPage=async(task,id,kind)=>{
+      const held=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+      const errors=[];
+      held.on('pageerror',error=>errors.push(error.message));
+      held.on('console',m=>{if(m.type()==='error'&&!m.text().includes('404'))errors.push(m.text());});
+      await held.route('**/reef.js',route=>route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0].text}));
+      await held.addInitScript(task=>{
+        const key='blue-hour.snorkel.v1';
+        localStorage.setItem(key,JSON.stringify({version:2,task,assigned:true,guideSeen:true,
+          catches:{mixed:[],trail:[],single:[],quiet:[],split:[]},totals:{crab:0,scallop:0},score:0,tasks:0,cleared:[]}));
+        window.flight=[];
+        const sample=()=>{
+          const frame=document.body?.dataset?.escape;
+          if(frame)window.flight.push(frame);
+          requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      },task);
+      await held.goto(origin.href);
+      await held.waitForFunction(()=>document.body.dataset.ready==='true');
+      await held.evaluate(id=>window.__previewShore(id,3.23),id);
+      await held.keyboard.down('w');
+      try{
+        await held.waitForFunction(id=>document.body.dataset.lastFled===id,id,{timeout:10000});
+      }finally{await held.keyboard.up('w');}
+      await held.waitForFunction(id=>document.body.dataset.escape?.startsWith(id+','),id);
+      if(kind==='scallop')await held.waitForFunction(id=>{
+        const pose=document.body.dataset.escape?.split(',')||[];
+        return pose[0]===id&&Number(pose[6])>.42;
+      },id);
+      await held.screenshot({path:resolve(evidence,kind+'-escape.png')});
+      await held.waitForFunction(id=>!document.body.dataset.escape?.startsWith(id+','),id);
+      const flight=(await held.evaluate(()=>window.flight)).filter(frame=>frame.startsWith(id+','))
+        .map(frame=>frame.split(',').slice(2).map(Number));
+      assert(flight.length>=14);
+      const a=flight.at(0),b=flight.at(-1);
+      assert(Math.hypot(a[0]-b[0],a[2]-b[2])>.9);
+      if(kind==='scallop'){
+        const gapes=flight.map(frame=>frame[4]);
+        assert(Math.max(...flight.map(frame=>frame[3]))>.37);
+        assert(gapes.some(gape=>gape>.38));
+        assert(gapes.filter((gape,i)=>gape>.31 && i>0 && gapes[i-1]<=.31).length>=3);
+        assert((await held.evaluate(id=>window.__shoreJoint(id),id)).gap<1e-7);
+      }
+      await held.evaluate(id=>window.__previewShore(id,2.05,.461),id);
+      await held.waitForFunction(id=>document.body.dataset.captureTarget===id,id,{timeout:6000});
+      const cue=held.getByRole('button',{name:kind==='crab'?'捕捞螃蟹':'捕捞扇贝'});
+      await cue.tap({timeout:8000});
+      await held.waitForFunction(id=>document.body.dataset.lastCaught===id,id);
+      const save=await held.evaluate(()=>JSON.parse(localStorage.getItem('blue-hour.snorkel.v1')));
+      assert.equal(save.score,kind==='crab'?20:10);
+      assert.deepEqual(save.catches[task],[]);
+      assert.deepEqual(save.extras,[id]);
+      assert.deepEqual(errors,[]);
+      await held.close();
+      return {id,kind,frames:flight.length,length:Math.hypot(a[0]-b[0],a[2]-b[2])};
+    };
+    const results=[await checkPage('split','c1','crab'),await checkPage('split','s1','scallop')];
+    await writeFile(resolve(evidence,'shore-checks.json'),JSON.stringify(results,null,2)+'\n');
+    console.log(results);
+  }else if(shadows){
+    const results={};
+    const sample=async path=>{
+      const bits=await page.screenshot(path?{path}:{});
+      return PNG.sync.read(bits);
+    };
+    const difference=(a,b,margin=0)=>{
+      let count=0;
+      for(let y=Math.floor(a.height*margin);y<Math.ceil(a.height*(1-margin));y++)
+        for(let x=Math.floor(a.width*margin);x<Math.ceil(a.width*(1-margin));x++){
+          const i=(y*a.width+x)*4;
+          if(Math.max(...[0,1,2].map(c=>Math.abs(a.data[i+c]-b.data[i+c])))>9)count++;
+        }
+      return count;
+    };
+    const benthic=['cucumber','conch','scallop','star'];
+    const targets=['cucumber','conch','scallop','star','crab','live-scallop','grass','kelp','coral','branching-coral',
+      'rock','anemone','abalone','urchin','eel','wreck-hull','octopus','tang','butterfly','clown','turtle','dolphin'];
+    for(const kind of targets){
+      await page.evaluate(kind=>{window.__toggleShadow(true);window.__inspectArt(kind,1,true);},kind);
+      const lit=await sample(resolve(evidence,kind+'.png'));
+      if(benthic.includes(kind))await page.evaluate(kind=>window.__hideSpecimenShadow(kind),kind);
+      else await page.evaluate(()=>window.__toggleShadow(false));
+      const flat=await sample();
+      results[kind]=difference(lit,flat,.20);
+      if(benthic.includes(kind))assert(results[kind]>120,kind+' has a rendered shadow');
+    }
+    await page.evaluate(()=>{window.__toggleShadow(true);window.__inspectSurface(true,true);});
+    const surface=await sample(resolve(evidence,'above-water.png'));
+    await page.evaluate(()=>window.__inspectSurface(true,false));
+    const clear=await sample();
+    assert.equal(difference(surface,clear,.13),0,'the topside sea occludes underwater geometry');
+    await page.evaluate(()=>window.__inspectSurface(false,true));
+    const underwater=await sample(resolve(evidence,'below-water.png'));
+    await page.evaluate(()=>window.__inspectSurface(false,false));
+    assert(difference(underwater,await sample())>1000,'the underwater fixture shows the hidden geometry');
+    assert.deepEqual(errors,[]);
+    await writeFile(resolve(evidence,'shadow-checks.json'),JSON.stringify({shadowPixelChanges:results,surfaceLeaks:0},null,2)+'\n');
+    console.log(results);
+  }else if(swimmers){
     const samples=[];
     for(const coords of [[1.5,17],[0,-39],[-15,-50],[18,-61],[27,-84],[55,-118]])
       samples.push(await page.evaluate(coords=>window.__inspectSwimmers(coords),coords));

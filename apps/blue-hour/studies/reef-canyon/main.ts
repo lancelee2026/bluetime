@@ -30,8 +30,10 @@ const clamp = (x:number,a:number,b:number)=>Math.min(b,Math.max(a,x));
 
 function wake() { lastIntent=performance.now(); }
 function syncSound() {
-  soundButton.disabled=!ready||!sound.available;
-  soundButton.setAttribute('aria-pressed',String(sound.available&&sound.enabled));
+  const state=ready?sound.state:'unavailable';
+  soundButton.dataset.state=state;
+  soundButton.disabled=state==='unavailable';
+  soundButton.setAttribute('aria-pressed',String(state==='on'));
 }
 function useSound() {
   if(ready){sound.unlock();syncSound();}
@@ -92,8 +94,10 @@ function loop(now:number) {
   }
   if(draws%9===0)sound.setCurrent(travelled,Math.max(0,surface-view.pos[1]));
 
+  renderer.aim(view);
+  const approach=guided?0:Math.max(travelled,Math.abs(thrust)*speed);
+  shore.update(t,dt,travelled,approach,turning);
   renderer.render(view,t,view.pos[1]<surface-4.1);
-  shore.update(t,dt,travelled,turning);
   if(t>4&&raw<.5) {
     slow=raw>.075?slow+raw:Math.max(0,slow-.14);
     if(slow>2&&renderer.quality>0){renderer.setQuality(0);slow=0;}
@@ -123,6 +127,11 @@ function loop(now:number) {
   dataset.shadowUpdates=String(renderer.shadowUpdates);
   dataset.escapes=String(renderer.shallow.escapes);
   dataset.lastEscape=renderer.shallow.lastEscape;
+  dataset.lastFled=renderer.shallow.lastFled??'';
+  dataset.lastCaught=renderer.shallow.lastCaught??'';
+  const escape=renderer.shallow.escapeSample;
+  dataset.escape=escape?[escape.id,escape.kind,escape.x,escape.y,escape.z,escape.pitch,escape.gape].join(','):'';
+  dataset.captureTarget=renderer.shallow.target?.id??'';
   dataset.sediment=String(renderer.shallow.sedimentBursts);
   dataset.wildlifeTop=String(renderer.maxWildlifeHeight);
   dataset.octopus=String(renderer.octopus.active);

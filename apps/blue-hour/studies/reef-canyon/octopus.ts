@@ -22,7 +22,7 @@ export class ReefOctopus {
   private retreat=0;
   active=false;
 
-  constructor(scene:TT.Scene,skin:TT.MeshStandardMaterial,rim:TT.MeshStandardMaterial,
+  constructor(scene:TT.Object3D,skin:TT.MeshStandardMaterial,rim:TT.MeshStandardMaterial,
     dark:TT.MeshStandardMaterial,iris:TT.MeshStandardMaterial) {
     this.group.position.copy(habitat);
     this.group.rotation.y=.38;

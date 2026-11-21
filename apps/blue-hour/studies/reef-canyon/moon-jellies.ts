@@ -200,7 +200,7 @@ export class MoonJellies {
   private readonly tissue=makeTissue();
   readonly specimens:{group:TT.Group;material:TT.ShaderMaterial;site:number;member:number}[]=[];
 
-  constructor(private readonly scene:TT.Scene,waterShader:string,time:{value:number}){
+  constructor(private readonly scene:TT.Object3D,waterShader:string,time:{value:number}){
     for(let site=0;site<jellySites.length;site++)for(let member=0;member<5;member++){
       const group=new T.Group();
       const material=jellyMaterial(waterShader,time,((member+1)*.382+site*.211)%1);
