@@ -16,7 +16,7 @@ export class ShoreCatch {
   private escapedAt = 0;
   private submersed = false;
   private attempt = 0;
-  private exhausted = false;
+  private quietFailure?: 'startled' | 'time';
   private focus?: string;
   private extraThisDive = false;
   private time = 0;
@@ -78,7 +78,7 @@ export class ShoreCatch {
     this.pending = [];
     this.extraThisDive = false;
     this.attempt = 0;
-    this.exhausted = false;
+    this.quietFailure = undefined;
     this.escapedAt = this.life.escapes;
   }
 
@@ -89,14 +89,23 @@ export class ShoreCatch {
     const goals = this.log.rule.goals;
     const tally = (kind:CatchKind)=>names[kind]+' '+counts[kind]+'/'+goals[kind];
     if(this.log.task==='split')return counts.crab<goals.crab?'西侧礁脚　'+tally('crab'):'东侧海草　'+tally('scallop');
+    if(this.log.task==='single')return '上浮前捞齐　'+tally('scallop');
     if(this.log.task==='trail')return '追受惊的'+tally('crab');
+    if(this.quietFailure)return this.quietFailure==='startled'?'惊动了生物，浮出水面再试':'浮出水面换气后再试';
     const text = order.filter(kind=>goals[kind]>0).map(tally).join('  ·  ');
-    return (this.log.task==='quiet'?'别惊动　':this.log.task==='single'?'一潜　':'')+text;
+    return (this.log.task==='quiet'?'别惊动　':'')+text;
   }
 
   private flash(t:number,text:string) {
     this.note.textContent = text;
     this.toastAt = t+1.5;
+  }
+
+  private countsForTask({id,kind,fled}:{id:string;kind:CatchKind;fled:boolean}) {
+    const goals=this.log.rule.goals, counts=this.counts;
+    return !this.log.finished && !this.quietFailure && counts[kind]<goals[kind] && this.log.allows(id)
+      && (this.log.task!=='split'||kind==='crab'||counts.crab>=goals.crab)
+      && (this.log.task!=='trail'||fled);
   }
 
   private capture(t: number) {
@@ -105,14 +114,7 @@ export class ShoreCatch {
     this.cue.hidden = true;
     this.settled = 0;
     this.focus = undefined;
-    const goals = this.log.rule.goals;
-    const counts = this.counts;
-    const quietFailed = this.log.task==='quiet' && this.life.escapes>this.escapedAt;
-    const countsForTask = !this.log.finished && !this.exhausted && !quietFailed
-      && counts[caught.kind]<goals[caught.kind] && this.log.allows(caught.id)
-      && (this.log.task!=='split'||caught.kind==='crab'||counts.crab>=goals.crab)
-      && (this.log.task!=='trail'||caught.fled);
-    if (!countsForTask) {
+    if (!this.countsForTask(caught)) {
       this.extraThisDive = true;
       const gained = this.log.recordExtra(caught);
       if (!this.log.finished) this.flash(t,gained ? '+'+gained : '✓');
@@ -139,7 +141,7 @@ export class ShoreCatch {
         const boost: Record<string,string> = {
           '悄悄靠近':'螃蟹更不易受惊',
           '贝壳行家':'拾贝距离 +0.4 m',
-          '轻潜高手':'下潜 +4 秒',
+          '轻潜高手':'轻潜多 4 秒',
         };
         this.flash(t,(report.task?'✓ 已完成　+'+report.gained+'　·　':'+'+report.gained+'　·　')+(boost[reward.title]??reward.title));
       }
@@ -150,36 +152,28 @@ export class ShoreCatch {
     this.time = t;
     this.teachByMotion(t);
     const near = Math.hypot(this.view.pos[0]-shallowSite.x,this.view.pos[2]-shallowSite.z) < 13;
-    const under = this.view.pos[1] < shallowSite.waterline - .22;
+    const under = this.view.pos[1] < shallowSite.waterline - .06;
     if (near && (!this.log.assigned || this.log.finished) && t >= this.nextAt) this.newTask(t);
     this.strip.hidden = !near;
-    if (!near) {
-      if(this.submersed && (this.pending.length || this.extraThisDive)) this.life.reset(this.log.ids,t);
-      this.submersed=false;
-      this.startAttempt();
-    } else if (under && !this.submersed) {
+    if (under && !this.submersed) {
       this.submersed = true;
       this.startAttempt();
-    } else if (!under && this.view.pos[1] > shallowSite.waterline - .23 && this.submersed) {
+    } else if (this.submersed && this.view.pos[1] >= shallowSite.waterline) {
       if(this.pending.length || this.extraThisDive) this.life.reset(this.log.ids,t);
       this.submersed=false;
       this.startAttempt();
     }
-    const quiet=this.log.task==='quiet';
-    const clocked=this.log.oneDive && near && under && !this.log.finished;
+    const quiet=this.log.task==='quiet' && !this.log.finished && this.submersed;
+    const clocked=quiet && !this.quietFailure && (this.attempt>0 || (near && (this.pending.length>0 || wake>.24)));
     const limit=gauge+(this.log.bonuses.endurance?4:0);
-    if(clocked) {
+    if(clocked){
       this.attempt+=dt;
-      if(!this.exhausted && this.attempt>=limit) {
-        this.exhausted=true;
-        this.flash(t,'↑');
-      }
+      if(this.attempt>=limit)this.quietFailure='time';
     }
-    this.air.hidden=!clocked;
-    if(clocked)this.fill.style.width=100*Math.max(0,1-this.attempt/limit)+'%';
-    const escapes = this.life.escapes;
+    this.air.hidden=!clocked||!!this.quietFailure;
+    if(!this.air.hidden)this.fill.style.width=100*Math.max(0,1-this.attempt/limit)+'%';
     this.life.update(t,this.view,wake,{bonuses:this.log.bonuses,project:this.project});
-    if(quiet&&clocked&&escapes===this.escapedAt&&this.life.escapes>escapes)this.flash(t,'↑');
+    if(quiet&&!this.quietFailure&&this.life.escapes>this.escapedAt)this.quietFailure='startled';
     const target=this.life.target;
     this.cue.hidden=!target;
     if(target) {
@@ -188,6 +182,7 @@ export class ShoreCatch {
         this.cue.setAttribute('aria-label','捕捞'+names[target.kind]);
       }
       this.focus=target.id;
+      this.cue.classList.toggle('goal',this.countsForTask(target));
       const [x,y]=target.screen;
       this.settled=turning||speed>.39||!target.settled?0:this.settled+dt;
       this.cue.style.left=50+x*50+'%';

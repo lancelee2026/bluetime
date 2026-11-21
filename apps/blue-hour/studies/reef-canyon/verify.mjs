@@ -47,6 +47,15 @@ try{
     assert.equal(await sound.getAttribute('data-state'),'on');
     assert.equal(await sound.locator('.sound-waves').isVisible(),true);
     assert.equal(await sound.locator('.sound-mute').isVisible(),false);
+    if(name==='mobile'){
+      assert.equal(await page.evaluate(()=>window.voices.some(v=>v.loop&&v.duration>24)),false);
+      await page.keyboard.down('e');
+      try{
+        await page.waitForFunction(()=>Number(document.body.dataset.waterOffset)>.14,undefined,{timeout:5000});
+      }finally{await page.keyboard.up('e');}
+      await page.waitForFunction(()=>window.voices.some(v=>v.loop&&v.duration>24));
+      await page.waitForFunction(()=>window.voices.some(v=>!v.loop&&v.duration>9));
+    }
     await page.mouse.move(width*.50,height*.26);
     await page.mouse.down();
     await page.mouse.move(width*.50,height*.26+106,{steps:12});

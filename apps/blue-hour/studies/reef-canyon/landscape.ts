@@ -57,7 +57,9 @@ const animalUp=new T.Vector3(0,1,0),animalYaw=new T.Quaternion(),animalInverse=n
 export const decorVolumes:{center:TT.Vector3;radius:number}[]=[];
 export function terrain(wreck?:TT.Mesh){const group=new T.Group();movingVolumes.length=decorVolumes.length=0;
  for(const s of rocks){const source=new T.IcosahedronGeometry(1,19);source.deleteAttribute('normal');source.deleteAttribute('uv');const g=mergeVertices(source,1e-6),a=g.attributes.position;for(let i=0;i<a.count;i++){axis.fromBufferAttribute(a,i).normalize();axis.multiplyScalar(radius(axis,s));a.setXYZ(i,axis.x,axis.y,axis.z);}g.computeVertexNormals();const tex=[];for(let i=0;i<a.count;i++)tex.push(a.getX(i),a.getZ(i));g.setAttribute('uv',new T.Float32BufferAttribute(tex,2));const {x,y,z}=s.center;const pose=new T.Matrix4().set(1,0,0,x,s.gradeX,1,s.gradeZ,y,0,0,1,z,0,0,0,1);pose.multiply(new T.Matrix4().makeRotationY(s.yaw).scale(s.scale));g.applyMatrix4(pose);source.dispose();const mesh=new T.Mesh(g);mesh.userData.reef=true;mesh.castShadow=mesh.receiveShadow=true;group.add(mesh);}
- for(const m of group.children){const g=(m as TT.Mesh).geometry,a=g.attributes.position,ao=[];for(let i=0;i<a.count;i++){const y=a.getY(i)-floorAt(a.getX(i),a.getZ(i));ao.push(m.userData.reef?.68+.32*T.MathUtils.smoothstep(y,0,1.1):1);}g.setAttribute('reefOcclusion',new T.Float32BufferAttribute(ao,1));g.computeBoundingBox();g.computeBoundingSphere();m.userData.bounds=g.boundingBox;}
+ for(const [index,m] of group.children.entries()){const g=(m as TT.Mesh).geometry,a=g.attributes.position,ao=[];
+  if(m.userData.reef)g.setAttribute('reefSeed',new T.BufferAttribute(new Float32Array(a.count).fill((.26+index*.618034)%1),1));
+  for(let i=0;i<a.count;i++){const y=a.getY(i)-floorAt(a.getX(i),a.getZ(i));ao.push(m.userData.reef?.68+.32*T.MathUtils.smoothstep(y,0,1.1):1);}g.setAttribute('reefOcclusion',new T.Float32BufferAttribute(ao,1));g.computeBoundingBox();g.computeBoundingSphere();m.userData.bounds=g.boundingBox;}
  if(wreck){wreck.userData.bounds=wreck.geometry.boundingBox;group.add(wreck);}
  swimObstacles.length=0;
  for(const mesh of group.children)swimObstacles.push(mesh.userData.bounds);

@@ -7,7 +7,7 @@ import { rigCrab, rigScallop, scallopValves } from './shore-models';
 import { Sediment } from './sediment';
 import { names, type Catch, type CatchKind } from './catch-log';
 
-type Sighting = Catch & { screen: [number, number]; settled: boolean };
+type Sighting = Catch & { screen: [number, number]; settled: boolean; fled:boolean };
 type CaptureView = {
   bonuses: Record<CatchKind, boolean>;
   project: (point: [number, number, number]) => [number, number, number];
@@ -199,9 +199,10 @@ export class ShallowLife {
         animal.fleeing = false;
         this.sediment.disturb(this.origin.set(p.x,p.y+.045,p.z),time,crab?9:15);
       }
+      if (!under || distance > 3.15) continue;
       const [sx,sy,depth] = captureView.project([p.x,p.y+.13,p.z]);
       const seen = depth > .12 && Math.abs(sx) < .90 && Math.abs(sy) < .89;
-      if (!under || distance > 3.15 || (!seen && distance > 1.7)) continue;
+      if (!seen && distance > 1.7) continue;
       const point: [number, number, number] = [p.x, p.y+.13, p.z];
       if (blocksCaptureView(view.pos, point)) continue;
       if (!moving && time > animal.until && distance < (crab ? 1.72 : 1.58)
@@ -213,7 +214,7 @@ export class ShallowLife {
       if (!seen || moving || distance > reach) continue;
       const score = Math.hypot(sx,sy+.04)*2 + distance*.20;
       if (score >= best) continue;
-      this.active = {animal,sighting:{id:animal.id,kind:animal.kind,screen:[sx,sy],
+      this.active = {animal,sighting:{id:animal.id,kind:animal.kind,screen:[sx,sy],fled:animal.alerted,
         settled:Math.abs(sx)<.67&&Math.abs(sy+.04)<.72}};
       best = score;
     }

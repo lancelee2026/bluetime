@@ -1,4 +1,5 @@
 import {recordedBreaths,recordedWater} from './scuba-recording';
+import {recordedGulls,recordedSwell} from './surface-recordings';
 
 const sampleRate=16000;
 type SoundState = 'on' | 'off' | 'unavailable';
@@ -19,6 +20,13 @@ export class DiveSound {
   private context?:AudioContext;
   private master?:GainNode;
   private current?:GainNode;
+  private waterBus?:GainNode;
+  private airBus?:GainNode;
+  private gull?:AudioBuffer;
+  private airLoading=false;
+  private airAmount=0;
+  private mixedAt=-1;
+  private nextGull=Infinity;
   private breaths=new Map<AudioBufferSourceNode,GainNode>();
   private recordings:AudioBuffer[]=[];
   private remaining:AudioBuffer[]=[];
@@ -39,6 +47,9 @@ export class DiveSound {
         const context=this.context=new Context();
         const master=this.master=context.createGain();
         const current=this.current=context.createGain();
+        const water=this.waterBus=context.createGain(),air=this.airBus=context.createGain();
+        water.gain.value=1-this.airAmount;
+        air.gain.value=this.airAmount;
         master.gain.value=0;
         current.gain.value=.46;
         const ambient=context.createBufferSource();
@@ -46,12 +57,15 @@ export class DiveSound {
         this.recordings=recordedBreaths.map(clip=>recordedBuffer(context,clip));
         ambient.loop=true;
         ambient.connect(current);
-        current.connect(master);
+        current.connect(water);
+        water.connect(master);
+        air.connect(master);
         master.connect(context.destination);
         ambient.start();
       }
       this.syncVolume();
       if(this.context.state!=='running')void this.context.resume().catch(()=>{});
+      if(this.airAmount>.03)this.openAir();
     }catch{
       this.mode='unavailable';
     }
@@ -96,7 +110,8 @@ export class DiveSound {
 
   breath(side:number){
     const context=this.context,master=this.master;
-    if(!context||!master||context.state!=='running'||!this.enabled||!this.active)return;
+    const water=this.waterBus;
+    if(!context||!master||!water||context.state!=='running'||!this.enabled||!this.active||this.airAmount>.44)return;
     const clip=this.nextBreathClip();
     if(!clip)return;
     const source=context.createBufferSource(),volume=context.createGain();
@@ -107,14 +122,78 @@ export class DiveSound {
       const pan=context.createStereoPanner();
       pan.pan.value=side*.14;
       volume.connect(pan);
-      pan.connect(master);
+      pan.connect(water);
       source.onended=()=>{this.breaths.delete(source);source.disconnect();volume.disconnect();pan.disconnect();};
     }else{
-      volume.connect(master);
+      volume.connect(water);
       source.onended=()=>{this.breaths.delete(source);source.disconnect();volume.disconnect();};
     }
     this.breaths.set(source,volume);
     source.start();
+  }
+
+  setMedium(air:number){
+    const wasOpen=this.airAmount>.75;
+    this.airAmount=air;
+    const context=this.context,water=this.waterBus,breeze=this.airBus;
+    if(!context||!water||!breeze)return;
+    const now=context.currentTime;
+    if(air>.025)this.openAir();
+    if(Math.abs(air-this.mixedAt)>.023 || (air===0||air===1)&&air!==this.mixedAt){
+      water.gain.setTargetAtTime(1-air,now,.12);
+      breeze.gain.setTargetAtTime(air,now,.16);
+      this.mixedAt=air;
+    }
+    if(air>.75&&!wasOpen)this.nextGull=now+1.1+Math.random()*1.6;
+    if(air>.75&&this.gull&&this.enabled&&this.active&&context.state==='running'&&now>=this.nextGull){
+      this.flyBy(this.gull,breeze,context);
+      this.nextGull=now+12+Math.random()*14;
+    }
+  }
+
+  private openAir(){
+    const context=this.context,breeze=this.airBus;
+    if(!context||!breeze||this.airLoading)return;
+    this.airLoading=true;
+    const decode=(data:string)=>new Promise<AudioBuffer>((resolve,reject)=>{
+      const bytes=Uint8Array.from(atob(data),character=>character.charCodeAt(0));
+      context.decodeAudioData(bytes.buffer,resolve,reject);
+    });
+    void decode(recordedSwell).then(buffer=>{
+      const wave=context.createBufferSource(),level=context.createGain();
+      wave.buffer=buffer;
+      wave.loop=true;
+      level.gain.value=.51;
+      wave.connect(level);
+      level.connect(breeze);
+      wave.start(0,Math.random()*buffer.duration);
+    }).catch(()=>{});
+    void decode(recordedGulls).then(buffer=>{
+      this.gull=buffer;
+      if(!Number.isFinite(this.nextGull))this.nextGull=context.currentTime+1.7;
+    }).catch(()=>{});
+  }
+
+  private flyBy(buffer:AudioBuffer,breeze:GainNode,context:AudioContext){
+    const call=context.createBufferSource(),level=context.createGain();
+    const now=context.currentTime, side=Math.random()>.5?1:-1;
+    call.buffer=buffer;
+    call.playbackRate.value=.96+Math.random()*.09;
+    level.gain.setValueAtTime(0,now);
+    level.gain.linearRampToValueAtTime(.30+Math.random()*.10,now+.43);
+    level.gain.setTargetAtTime(0,now+buffer.duration-1.3,.52);
+    call.connect(level);
+    if(typeof context.createStereoPanner==='function'){
+      const pan=context.createStereoPanner();
+      pan.pan.setValueAtTime(.66*side,now);
+      pan.pan.linearRampToValueAtTime(-.52*side,now+buffer.duration);
+      level.connect(pan);pan.connect(breeze);
+      call.onended=()=>{call.disconnect();level.disconnect();pan.disconnect();};
+    }else{
+      level.connect(breeze);
+      call.onended=()=>{call.disconnect();level.disconnect();};
+    }
+    call.start();
   }
 
   clearBreaths(){

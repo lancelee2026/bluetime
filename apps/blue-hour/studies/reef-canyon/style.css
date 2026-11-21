@@ -37,6 +37,7 @@ button:disabled{opacity:.45}
 #catch-cue{--lock:0;position:fixed;width:44px;height:44px;transform:translate(-50%,-78%);padding:0;border:0;border-radius:50%;background:transparent}
 #catch-cue:before{content:"";position:absolute;inset:10px;border:1px solid rgba(231,245,211,.65);border-radius:50%;transform:scale(calc(1 - var(--lock) * .40))}
 #catch-cue i{position:absolute;top:50%;left:50%;width:8px;height:8px;border-radius:50%;margin:-4px;background:#e5f7be;opacity:calc(.25 + var(--lock) * .75);transform:scale(calc(.56 + var(--lock) * 1.24));box-shadow:0 0 15px rgba(214,249,165,.5)}
+#catch-cue.goal:before{border-color:rgba(232,252,173,.93)}
 #credits{display:none;position:fixed;top:0;right:0;bottom:0;left:0;padding:var(--host-top) 24px 24px;background:rgba(4,25,30,.88);overflow:auto;z-index:10}
 #credits:target{display:block}
 .credits-panel{max-width:680px;margin:12px auto;padding:20px 24px;border:1px solid #537478;border-radius:14px;background:#082f36}

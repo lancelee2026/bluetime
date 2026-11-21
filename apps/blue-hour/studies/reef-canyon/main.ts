@@ -4,8 +4,9 @@ import { DiveSound } from './dive-sound';
 import { CanyonRenderer, type View } from './engine';
 import { installHostLayout } from './host-layout';
 import { collide, meshClearance } from './landscape';
-import { shallowSite } from './open-water';
+import { shallowSite, shoreEntry } from './open-water';
 import { ShoreCatch } from './snorkel';
+import { surfaceHeight } from './surface-view';
 
 installHostLayout();
 
@@ -17,12 +18,12 @@ const sound = new DiveSound();
 const log = new CatchLog();
 const keys = new Set<string>();
 const surface = shallowSite.waterline;
-const view: View = {pos:[shallowSite.x-.12,surface-.47,shallowSite.z+3.3],yaw:0,pitch:-.18};
+const view: View = shoreEntry();
 
 let renderer: CanyonRenderer;
 let shore: ShoreCatch;
 let t = 0, last = 0, lastDraw = 0, frame = 0, draws = 0;
-let ready = false, paused = false, lost = false, inWater = true;
+let ready = false, paused = false, lost = false;
 let pointer: number | null = null, px = 0, py = 0, moved = 0, turnAt = -1;
 let thrust = 0, slide = 0, lift = 0, guideUntil = -1, aimPitch = 0, slow = 0;
 let lastIntent = performance.now();
@@ -51,8 +52,8 @@ function startGuide(direction:'down'|'up') {
 function loop(now:number) {
   frame=requestAnimationFrame(loop);
   if(!ready||paused||lost)return;
-  const relaxed=renderer.quality===0 || (pointer===null&&keys.size===0&&now-lastIntent>3200);
-  if(now-lastDraw<(relaxed?31:15))return;
+  const relaxed=pointer===null&&keys.size===0&&now-lastIntent>3200;
+  if(now-lastDraw<(relaxed?30:10))return;
   const raw=last?(now-last)*.001:0;
   const dt=Math.min(.057,raw);
   t+=dt;
@@ -86,24 +87,21 @@ function loop(now:number) {
   renderer.advance(t,view);
   collide(view.pos,previous,surface+.22);
   const travelled=dt?Math.hypot(view.pos[0]-previous[0],view.pos[1]-previous[1],view.pos[2]-previous[2])/dt:0;
-  const submerged=view.pos[1]<surface-.04;
-  if(submerged!==inWater) {
-    inWater=submerged;
-    sound.setActive(inWater&&!document.hidden);
-    if(inWater)useSound();
-  }
-  if(draws%9===0)sound.setCurrent(travelled,Math.max(0,surface-view.pos[1]));
+  const waveOffset=view.pos[1]-surfaceHeight(view.pos[0],view.pos[2],t);
+  const air=clamp((waveOffset+.085)/.19,0,1);
+  sound.setMedium(air*air*(3-2*air));
+  if(draws%9===0)sound.setCurrent(travelled,Math.max(0,-waveOffset));
 
   renderer.aim(view);
   const approach=guided?0:Math.max(travelled,Math.abs(thrust)*speed);
   shore.update(t,dt,travelled,approach,turning);
-  renderer.render(view,t,view.pos[1]<surface-4.1);
+  renderer.render(view,t,view.pos[1]<surface-4.1,true);
   if(t>4&&raw<.5) {
     slow=raw>.075?slow+raw:Math.max(0,slow-.14);
     if(slow>2&&renderer.quality>0){renderer.setQuality(0);slow=0;}
   }
   draws++;
-  const depthValue=Math.max(0,surface-view.pos[1]).toFixed(1)+' m';
+  const depthValue=Math.max(0,-waveOffset).toFixed(1)+' m';
   if(depth.textContent!==depthValue)depth.textContent=depthValue;
 
   const { dataset }=document.body;
@@ -115,6 +113,7 @@ function loop(now:number) {
   dataset.simulationTime=t.toFixed(4);
   dataset.clearance=meshClearance(view.pos).toFixed(5);
   dataset.quality=String(renderer.quality);
+  dataset.waterOffset=waveOffset.toFixed(3);
   dataset.oceanTiles=String(renderer.loadedTiles);
   dataset.oceanQueued=String(renderer.queuedTiles);
   dataset.schoolFish=String(renderer.lifeCounts.schoolFish);
@@ -167,7 +166,7 @@ addEventListener('keydown',event=>{
   if(event.key==='Escape'){
     if(location.hash==='#credits'){location.hash='game';return;}
     paused=!paused;
-    sound.setActive(!paused&&inWater&&!document.hidden);
+    sound.setActive(!paused&&!document.hidden);
     status.textContent=paused?'暂停':'';
     if(!paused){last=lastDraw=0;useSound();}
     return;
@@ -179,7 +178,7 @@ addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
 addEventListener('blur',()=>{keys.clear();release();});
 addEventListener('resize',()=>renderer?.resize());
 document.addEventListener('visibilitychange',()=>{
-  sound.setActive(!paused&&inWater&&!document.hidden);
+  sound.setActive(!paused&&!document.hidden);
   if(document.hidden){
     cancelAnimationFrame(frame);release();keys.clear();
   }else if(ready){

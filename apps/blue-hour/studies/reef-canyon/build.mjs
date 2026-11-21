@@ -96,6 +96,10 @@ for(const surface of surfaces)attributions.push(
   surface.asset+' — Poly Haven\n'+surface.url+'\nhttps://creativecommons.org/publicdomain/zero/1.0/\nAdapted for Blue Hour: game textures or sampled profiles.'
 );
 attributions.push('Under water sounds while scuba diving — timsc\nhttps://freesound.org/people/timsc/sounds/274491/\nhttps://creativecommons.org/publicdomain/zero/1.0/\nEdited with fades, at original speed, mono 16 kHz.');
+attributions.push(
+  'Calm ocean waves — SamsterBirdies\nhttps://freesound.org/people/SamsterBirdies/sounds/578524/\nhttps://creativecommons.org/publicdomain/zero/1.0/\nEdited to a crossfaded loop, mono MP3.',
+  'Seagull — AlienXXX\nhttps://freesound.org/people/AlienXXX/sounds/798340/\nhttps://creativecommons.org/publicdomain/zero/1.0/\nTrimmed to a short fly-by, mono MP3.',
+);
 const escape=value=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const html=(await readFile(resolve(here,'index.html'),'utf8'))
   .replace('./assets/study.js','./'+scriptPath+(compact?'':'?v='+version))

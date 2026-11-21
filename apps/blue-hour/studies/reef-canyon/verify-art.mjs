@@ -23,7 +23,10 @@ const sandTrial=args.includes('--sand-trial');
 const sandOnly=args.includes('--sand-only');
 const snorkelFauna=args.includes('--snorkel-fauna');
 const shoreQA=args.includes('--shore-qa');
+const scallopTask=args.includes('--scallop-task');
 const shadows=args.includes('--shadows');
+const waterline=args.includes('--waterline');
+const reefTiling=args.includes('--reef-tiling');
 const baseline=args.includes('--baseline');
 const origin=new URL(process.env.REEF_URL||'http://127.0.0.1:8772/');
 const evidence=resolve(args.find(arg=>!arg.startsWith('--'))||resolve(here,spread?'evidence/habitats':discoveries?'evidence/discoveries':materials?'evidence/materials':benthic?'evidence/benthic':swimmers?'evidence/swimmers':additions?'evidence/additions':anemones?'evidence/anemones':'evidence/art'));
@@ -35,6 +38,7 @@ import {floorAt,rockField,rockSpecs} from './landscape';
 import {sectorPlants,shallowSite} from './open-water';
 import {firstEelBed} from './reef-discoveries';
 import {jellySites} from './moon-jellies';
+import {surfaceHeight as waveAt} from './surface-view';
 (window as any).__inspectArt=(kind:string, side:number, close:boolean)=>{
   paused=true;t=3.2;
   document.querySelector<HTMLButtonElement>('#swim-guide')!.hidden=true;
@@ -145,6 +149,13 @@ import {jellySites} from './moon-jellies';
       .find(p=>p.kind===species&&rockField(p.x,floorAt(p.x,p.z)+.6,p.z)>=.64)!;
     subject=new T.Vector3(p.x,floorAt(p.x,p.z)+.54,p.z);
     offset=new T.Vector3(-side*1.35,1.7,side*.52);diameter=1.1;
+  }else if(kind==='rock-east-top'||kind==='rock-canyon-top'||kind==='rock-shore-top'){
+    const idx=kind==='rock-east-top'?1:kind==='rock-canyon-top'?3:12;
+    const [x,z]=rockSpecs[idx];
+    const box=rr.terrainGroup.children[idx].geometry.boundingBox;
+    subject=new T.Vector3(x,box.max.y-.45,z);
+    offset=idx===12 ? new T.Vector3(-1.9,1.45,3.5) : new T.Vector3(side*1.6,6.4,side*3.1);
+    diameter=idx===12?6.2:11;
   }else if(kind==='rock'){
     const [x,z]=rockSpecs[1];
     subject=new T.Vector3(x,floorAt(x,z)+2.3,z);
@@ -218,9 +229,12 @@ import {jellySites} from './moon-jellies';
   candidates.sort((a,b)=>a.geometry.boundingBox.distanceToPoint(subject)-b.geometry.boundingBox.distanceToPoint(subject));
   if(!candidates.length)throw Error('Missing shadow caster '+name);
   const target=candidates[0];
+  const casters=(renderer as any).floorCasters as Set<T.Mesh>;
+  casters.delete(target);
   target.castShadow=false;
   renderer.render(view,t,false);
   target.castShadow=true;
+  casters.add(target);
 };
 (window as any).__inspectSurface=(above:boolean, showReef:boolean)=>{
   paused=true;
@@ -236,6 +250,20 @@ import {jellySites} from './moon-jellies';
   if(!showReef)for(const mesh of visible)mesh.visible=false;
   rr.render(view,t,false);
   if(!showReef)for(const mesh of visible)mesh.visible=true;
+};
+(window as any).__inspectWave=(offset:number,time:number)=>{
+  paused=true;t=time;
+  const x=shallowSite.x,z=shallowSite.z+3.3;
+  view.pos=[x,waveAt(x,z,t)+offset,z];
+  view.yaw=-.60;
+  view.pitch=offset>.15?.19:offset<-.15?.08:.01;
+  document.querySelector<HTMLButtonElement>('#swim-guide')!.hidden=true;
+  document.querySelector('#depth')!.textContent=Math.max(0,-offset).toFixed(1)+' m';
+  const rr=renderer as any;
+  rr.camera.fov=62;rr.camera.updateProjectionMatrix();
+  for(let i=0;i<13;i++)renderer.advance(t,view);
+  renderer.render(view,t,false);
+  return {below:rr.underwaterScene.visible,line:rr.meniscus.visible};
 };
 (window as any).__inspectAnemones=()=>{
   const {anemones,terrainGroup}=renderer as any;
@@ -387,7 +415,49 @@ try{
   });
   await page.goto(origin.href);
   await page.waitForFunction(()=>document.body.dataset.ready==='true');
-  if(shoreQA) {
+  if(waterline){
+    await page.setViewportSize({width:450,height:800});
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const captures=[['sky',.23,4.2],['waterline',.008,4.2],['waterline-second',.008,5.4],['below',-.40,4.2]];
+    for(const [name,height,time] of captures){
+      const sample=await page.evaluate(([height,time])=>window.__inspectWave(height,time),[height,time]);
+      assert.equal(sample.below,height<.15);
+      assert.equal(sample.line,Math.abs(height)<.135);
+      const screenshot=PNG.sync.read(await page.screenshot({path:resolve(evidence,name+'.png')}));
+      const middle=(Math.floor(screenshot.height/2)*screenshot.width+Math.floor(screenshot.width/2))*4;
+      assert(screenshot.data[middle+2]>30,name+' rendered into the resized canvas');
+    }
+    assert.deepEqual(errors,[]);
+    console.log('Rendered sky, moving waterline and submerged views');
+  }else if(scallopTask){
+    await page.addInitScript(()=>{
+      localStorage.setItem('blue-hour.snorkel.v1',JSON.stringify({version:2,task:'single',assigned:true,guideSeen:true,
+        catches:{mixed:[],trail:[],single:[],quiet:[],split:[]},totals:{crab:0,scallop:0},score:0,tasks:0,cleared:[]}));
+    });
+    await page.reload();
+    await page.waitForFunction(()=>document.body.dataset.ready==='true');
+    await page.getByText('上浮前捞齐　扇贝 0/3').waitFor();
+    assert.equal(await page.locator('#task-air').isVisible(),false);
+    const take=async id=>{
+      await page.evaluate(id=>window.__previewShore(id,2.05,.461),id);
+      await page.waitForFunction(id=>document.body.dataset.captureTarget===id,id);
+      await page.getByRole('button',{name:'捕捞扇贝'}).click();
+      await page.waitForFunction(id=>document.body.dataset.lastCaught===id,id);
+    };
+    await take('s1');
+    await page.getByText('上浮前捞齐　扇贝 1/3').waitFor();
+    const start=Number(await page.locator('body').getAttribute('data-simulation-time'));
+    await page.waitForFunction(t=>Number(document.body.dataset.simulationTime)>t+34,start,{timeout:50000});
+    await take('s2');
+    await page.getByText('上浮前捞齐　扇贝 2/3').waitFor();
+    await take('s3');
+    await page.getByText('✓ 已完成',{exact:false}).waitFor();
+    const save=await page.evaluate(()=>JSON.parse(localStorage.getItem('blue-hour.snorkel.v1')));
+    assert.equal(save.score,100);
+    assert.deepEqual(save.catches.single,['s1','s2','s3']);
+    assert.deepEqual(errors,[]);
+    console.log('Completed 1/3 → 2/3 → 3/3 after waiting past the old 32 second limit');
+  }else if(shoreQA) {
     const checkPage=async(task,id,kind)=>{
       const held=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
       const errors=[];
@@ -500,7 +570,7 @@ try{
     console.log({overlaps,centers,samples:samples.length});
     process.exitCode=0;
   }else{
-  const names=sandOnly?['sand']:snorkelFauna?['crab','live-scallop','octopus']:spread?['entry','route','east','west','shelf','distant']:
+  const names=reefTiling?['rock-east-top','rock-canyon-top','rock-shore-top','rock']:sandOnly?['sand']:snorkelFauna?['crab','live-scallop','octopus']:spread?['entry','route','east','west','shelf','distant']:
     textureReview?['rock','sand','wreck-hull','kelp','branching-coral','star','abalone','urchin','tang','butterfly','turtle']:
     discoveries?['urchin','abalone','eel','bubbles']:
     materials?['star','coral','branching-coral','rock','sand','kelp']:
@@ -513,7 +583,7 @@ try{
     for(const view of spread?['play']:textureReview?['near']:['near','reverse','play']){
       const pose=await page.evaluate(([kind,view])=>window.__inspectArt(kind,view==='reverse'?-1:1,view!=='play'),[name,view]);
       assert(pose.clearance<.002,name+' '+view);
-      if(textureReview||sandOnly||snorkelFauna)await page.screenshot({path:resolve(evidence,`${name}-${view}.png`)});
+      if(textureReview||sandOnly||snorkelFauna||reefTiling)await page.screenshot({path:resolve(evidence,`${name}-${view}.png`)});
       else await page.screenshot({path:resolve(evidence,`${name}-${view}.jpg`),type:'jpeg',quality:88});
       views.push({name,view,...pose});
     }

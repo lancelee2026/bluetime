@@ -21,6 +21,9 @@ function field(x: number, z: number) {
 }
 
 export const shallowSite = { x: 0.8, z: 38, waterline: 9 } as const;
+export function shoreEntry(): {pos:[number,number,number];yaw:number;pitch:number} {
+  return {pos:[shallowSite.x-.12,shallowSite.waterline-.47,shallowSite.z+3.3],yaw:0,pitch:-.18};
+}
 
 export function bedVertex(x: number, z: number) {
   const shelves = field(x * .029 + 8.6, z * .031 - 3.4);

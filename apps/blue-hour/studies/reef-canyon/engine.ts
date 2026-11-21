@@ -17,8 +17,9 @@ import {DiverBubbles,surfaceBubbles} from './surface-bubbles';
 import {MoonJellies} from './moon-jellies';
 import {anemoneMotion,ReefAnemones} from './anemones';
 import {hullBarnacles,placeWreck} from './wreck';
-import {bedTile, OceanTiles, sectorPlants, shallowSite, type HabitatKind} from './open-water';
+import {bedTile, OceanTiles, sectorPlants, shallowSite, shoreEntry, type HabitatKind} from './open-water';
 import {turtleArt,fishArt} from './assets';
+import { atmosphere, surfaceHeight, surfaceWaves } from './surface-view';
 declare const REEF_TEXTURE_ASSETS: Record<string,string>|undefined;
 declare const REEF_SAND_TRIAL:boolean|undefined;
 const sandTrial=typeof REEF_SAND_TRIAL!=='undefined'&&REEF_SAND_TRIAL;
@@ -38,16 +39,16 @@ float tipMotion=plantFlex*min(.078,h*.11);transformed.x+=tipMotion*sin(phase*1.5
 vec3 toEye=transformed-uEye;float dist=length(toEye);if(dist<1.1&&plantFlex>.1)transformed+=normalize(toEye+vec3(.001,0.,0.))*(1.1-dist)*plantFlex*.7;`;
 export class CanyonRenderer{
  mode='webgl' as const;quality=1;drawCalls=0;triangles=0;shadowUpdates=0;shadowDraws=0;ready:Promise<void>;
- private gpu:TT.WebGLRenderer;private scene=new T.Scene();private underwaterScene=new T.Group();private camera=new T.PerspectiveCamera(62,1,.12,240);private sun=new T.DirectionalLight(0xffefda,2.78);private time={value:0};private eye={value:new T.Vector3()};private caustic={value:null as TT.Texture|null};private atlas={value:null as TT.Texture|null};private rockTexture={value:null as TT.Texture|null};private rockRelief={value:null as TT.Texture|null};private sandTexture={value:null as TT.Texture|null};private sandRelief={value:null as TT.Texture|null};private generated=coldSmokeTextures();private terrainGroup:TT.Group;private ocean:OceanTiles;private life:SeaLife;private coral!:TT.MeshStandardMaterial;
+ private gpu:TT.WebGLRenderer;private scene=new T.Scene();private underwaterScene=new T.Group();private camera=new T.PerspectiveCamera(62,1,.045,240);private sun=new T.DirectionalLight(0xffefda,2.78);private time={value:0};private eye={value:new T.Vector3()};private caustic={value:null as TT.Texture|null};private atlas={value:null as TT.Texture|null};private rockTexture={value:null as TT.Texture|null};private rockRelief={value:null as TT.Texture|null};private sandTexture={value:null as TT.Texture|null};private sandRelief={value:null as TT.Texture|null};private generated=coldSmokeTextures();private terrainGroup:TT.Group;private ocean:OceanTiles;private life:SeaLife;private coral!:TT.MeshStandardMaterial;
  get lifeCounts(){return this.life.sightings;}
  get maxWildlifeHeight(){
   let height=this.life.maxSwimmerHeight;
   if(this.turtle.visible)height=Math.max(height,this.turtle.position.y+this.turtleRadius);
   for(const fish of this.fish)if(fish.visible)height=Math.max(height,fish.position.y+this.clownRadius*fish.scale.x);
   return height;
- }private sky!:TT.Mesh;private waterSurface!:TT.Mesh;private gravel={value:null as TT.Texture|null};
+ }private sky!:TT.Mesh;private meniscus!:TT.Mesh;private waterSurface!:TT.Mesh;private gravel={value:null as TT.Texture|null};
  get loadedTiles(){return this.ocean.loaded;}
- get queuedTiles(){return this.ocean.queued;}private cliff:TT.MeshStandardMaterial;private sand:TT.MeshStandardMaterial;private turtle:TT.Mesh;private fish:TT.Mesh[]=[];private habitatLods=new Set<HabitatLod>();private plankton:TT.Points;
+ get queuedTiles(){return this.ocean.queued;}private cliff:TT.MeshStandardMaterial;private sand:TT.MeshStandardMaterial;private turtle:TT.Mesh;private fish:TT.Mesh[]=[];private habitatLods=new Set<HabitatLod>();private floorCasters=new Set<TT.Mesh>();private plankton:TT.Points;
  private discoveries:ReefDiscoveries;
  private readonly jellies:MoonJellies;
  private readonly anemones:ReefAnemones;
@@ -69,10 +70,7 @@ export class CanyonRenderer{
  constructor(public canvas:HTMLCanvasElement,onBreath?:(side:number)=>void){const context=canvas.getContext('webgl2',{alpha:false,antialias:true,powerPreference:'low-power'})||canvas.getContext('webgl',{alpha:false,antialias:true,powerPreference:'low-power'});if(!context)throw Error('WebGL unavailable');if(!('texImage3D' in context)&&!context.getExtension('OES_standard_derivatives'))throw Error('WebGL derivatives unavailable');
   this.gpu=new T.WebGLRenderer({canvas,context:context as WebGLRenderingContext,antialias:true,alpha:false});this.gpu.outputColorSpace=T.SRGBColorSpace;this.gpu.toneMapping=T.ACESFilmicToneMapping;this.gpu.toneMappingExposure=1.08;this.gpu.shadowMap.enabled=true;this.gpu.shadowMap.autoUpdate=false;this.gpu.shadowMap.type=T.PCFShadowMap;
   this.scene.add(new T.HemisphereLight(0xb3e5f2,0x697e75,1.70));this.sun.castShadow=true;this.sun.shadow.mapSize.set(1536,1536);Object.assign(this.sun.shadow.camera,{left:-18,right:18,top:18,bottom:-18,near:.5,far:100});this.sun.shadow.normalBias=.010;this.sun.shadow.bias=-.00010;this.scene.add(this.sun,this.sun.target,this.underwaterScene);this.textures.push(...Object.values(this.generated));
-  const skyMaterial=new T.ShaderMaterial({uniforms:{uWaterNoise:{value:this.generated.noise},uOceanTime:this.time},vertexShader:'varying vec3 ray;void main(){ray=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`varying vec3 ray;${water}void main(){vec3 direction=normalize(ray);vec3 sky=waterLight(direction);
-vec3 airSky=mix(vec3(.51,.68,.72),vec3(.07,.27,.43),smoothstep(-.05,.85,direction.y));
-sky=mix(sky,airSky,smoothstep(8.99,9.17,cameraPosition.y));
-gl_FragColor=vec4(sky,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>}`,side:T.BackSide,depthWrite:false});const skyGeo=new T.SphereGeometry(180,24,14);this.geometries.push(skyGeo);this.materials.push(skyMaterial);this.sky=new T.Mesh(skyGeo,skyMaterial);this.sky.frustumCulled=false;this.scene.add(this.sky);
+  this.makeSky();
   this.cliff=this.material(0xffffff,.92);this.sand=this.material(0xffffff,.95);
   const wreckMat=this.material(0xf2f1e0,.84);
   wreckMat.side=T.DoubleSide;
@@ -140,7 +138,7 @@ gl_FragColor=vec4(sky,1.);\n#include <tonemapping_fragment>\n#include <colorspac
 
   this.exhalation=new DiverBubbles(this.time,this.eye,this.bubbles.pixelHeight,onBreath);
   this.geometries.push(this.bubbles.mesh.geometry,this.exhalation.mesh.geometry);this.materials.push(this.bubbles.mesh.material,this.exhalation.mesh.material);
-  this.underwaterScene.add(this.plankton,this.bubbles.mesh,this.exhalation.mesh);this.surface();this.advance(0,{pos:[1.5,-8,17],yaw:0,pitch:0});this.resize();
+  this.underwaterScene.add(this.plankton,this.bubbles.mesh,this.exhalation.mesh);this.surface();this.advance(0,shoreEntry());this.resize();
   this.ready=this.load({tm,fm,dolphinMat,conchMat,starMat,bottomMat,tangMat,butterflyMat,schoolMat,urchinMat,abaloneMat,eelMat,wreckMat,crabMaterial});
  }
  private material(color:number,roughness:number){const m=new T.MeshStandardMaterial({color,roughness,metalness:0});this.materials.push(m);this.lightWater(m);return m;}
@@ -150,7 +148,8 @@ gl_FragColor=vec4(sky,1.);\n#include <tonemapping_fragment>\n#include <colorspac
   return geometry;
  }
  private art(a:{vertices:number[];indices:number[];scales:number[]}|PackedModel){if('data' in a)return this.packed(a);const p=[],n=[],uv=[];for(let i=0;i<a.vertices.length;i+=8){for(let j=0;j<3;j++)p.push(a.vertices[i+j]/a.scales[j]);for(let j=3;j<6;j++)n.push(a.vertices[i+j]/a.scales[j]);uv.push(a.vertices[i+6]/a.scales[6],a.vertices[i+7]/a.scales[7]);}const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('normal',new T.Float32BufferAttribute(n,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(a.indices);g.computeBoundingSphere();g.computeBoundingBox();this.geometries.push(g);return g;}
- private lightWater(m:TT.MeshStandardMaterial){m.onBeforeCompile=(s:Shader)=>{Object.assign(s.uniforms,{uOceanTime:this.time,uWaterNoise:{value:this.generated.noise},uCaustic:this.caustic,uAtlas:this.atlas,uRock:this.rockTexture,uRockRelief:this.rockRelief,uSand:this.sandTexture,uSandRelief:this.sandRelief,uGravel:this.gravel,uDetail:{value:this.generated.detail}});s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 oceanWorld;varying vec3 oceanNormal;').replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvec4 oceanVertex=vec4(transformed,1.);vec3 oceanLocalNormal=objectNormal;\n#ifdef USE_INSTANCING\n oceanVertex=instanceMatrix*oceanVertex;oceanLocalNormal=mat3(instanceMatrix)*oceanLocalNormal;\n#endif\n oceanWorld=(modelMatrix*oceanVertex).xyz;oceanNormal=normalize(mat3(modelMatrix)*oceanLocalNormal);');s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 oceanWorld;varying vec3 oceanNormal;uniform sampler2D uCaustic,uAtlas,uRock,uRockRelief,uSand,uSandRelief,uDetail,uGravel;\n'+water);this.softShadow(s);s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`
+ private lightWater(m:TT.MeshStandardMaterial){m.onBeforeCompile=(s:Shader)=>{Object.assign(s.uniforms,{uOceanTime:this.time,uWaterNoise:{value:this.generated.noise},uCaustic:this.caustic,uAtlas:this.atlas,uRock:this.rockTexture,uRockRelief:this.rockRelief,uSand:this.sandTexture,uSandRelief:this.sandRelief,uGravel:this.gravel,uDetail:{value:this.generated.detail}});s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 oceanWorld;varying vec3 oceanNormal;').replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvec4 oceanVertex=vec4(transformed,1.);vec3 oceanLocalNormal=objectNormal;\n#ifdef USE_INSTANCING\n oceanVertex=instanceMatrix*oceanVertex;oceanLocalNormal=mat3(instanceMatrix)*oceanLocalNormal;\n#endif\n oceanWorld=(modelMatrix*oceanVertex).xyz;oceanNormal=normalize(mat3(modelMatrix)*oceanLocalNormal);');s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 oceanWorld;varying vec3 oceanNormal;uniform sampler2D uCaustic,uAtlas,uRock,uRockRelief,uSand,uSandRelief,uDetail,uGravel;\n'+water+surfaceWaves);this.softShadow(s);s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`
+  if(cameraPosition.y>8.78 && lensWaterline(cameraPosition,normalize(oceanWorld-cameraPosition),uOceanTime)>0.)discard;
   vec2 footprint=oceanWorld.xz-vec2(-.52,-.29)*(9.-oceanWorld.y);vec2 cuv=footprint*.19+vec2(uOceanTime*.022,-uOceanTime*.017);cuv+=vec2(sin(footprint.y*.39+uOceanTime*.72),cos(footprint.x*.43-uOceanTime*.63))*.055;
   float ca=texture2D(uCaustic,cuv).r*.65+texture2D(uCaustic,cuv*1.37-vec2(uOceanTime*.03,.37)).r*.35;outgoingLight+=reflectedLight.directDiffuse*(ca*.92-.05)*(.5+.5*abs(oceanNormal.y));
   outgoingLight=underwater(outgoingLight,oceanWorld,cameraPosition);
@@ -162,7 +161,12 @@ gl_FragColor=vec4(sky,1.);\n#include <tonemapping_fragment>\n#include <colorspac
   let chunk=T.ShaderChunk.shadowmap_pars_fragment.replace('float VSMShadow',`float texture2DShadowLerp(sampler2D map,vec2 size,vec2 uv,float depth){vec2 pixel=uv*size-.5;vec2 f=fract(pixel),a=(floor(pixel)+.5)/size,t=1./size;return mix(mix(texture2DCompare(map,a,depth),texture2DCompare(map,a+vec2(t.x,0.),depth),f.x),mix(texture2DCompare(map,a+vec2(0.,t.y),depth),texture2DCompare(map,a+t,depth),f.x),f.y);}
 float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )'),end=chunk.indexOf('#elif defined( SHADOWMAP_TYPE_PCF_SOFT )',start);
   const taps=[[-.326,-.406],[-.840,-.074],[-.696,.457],[-.203,.621],[.962,-.195],[.473,-.480],[.519,.767],[.185,-.893]];
-  const disk=taps.map(v=>`texture2DShadowLerp(shadowMap,shadowMapSize,shadowCoord.xy+rot*vec2(${v[0]},${v[1]}),shadowCoord.z)`).join('+');
+  // Interpolate alternate taps. The other taps keep the soft footprint with one lookup each.
+  const disk=taps.map(([x,y],i)=>{
+   const uv=`shadowCoord.xy+rot*vec2(${x},${y})`;
+   return i%2?`texture2DCompare(shadowMap,${uv},shadowCoord.z)`:
+    `texture2DShadowLerp(shadowMap,shadowMapSize,${uv},shadowCoord.z)`;
+  }).join('+');
   chunk=chunk.slice(0,start)+`#if defined( SHADOWMAP_TYPE_PCF )
    vec2 texel=1./shadowMapSize;float blocker=unpackRGBAToDepth(texture2D(shadowMap,shadowCoord.xy));
    float separation=max(0.,(shadowCoord.z-blocker)*110.);float radius=clamp(1.16+separation*.45,1.16,4.8);
@@ -179,6 +183,11 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
    base(s,r);
    s.vertexShader=s.vertexShader.replace('#include <common>', '#include <common>\nattribute float reefOcclusion;varying float ao;')
     .replace('#include <begin_vertex>','#include <begin_vertex>\nao=reefOcclusion;');
+   if(!sand){
+    s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute float reefSeed; varying float stoneSeed;')
+      .replace('#include <begin_vertex>','#include <begin_vertex>\nstoneSeed=reefSeed;');
+    s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying float stoneSeed;');
+   }
    s.fragmentShader=s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float ao;')
     .replace('#include <map_fragment>',sand?`
      vec2 xz=oceanWorld.xz;
@@ -202,23 +211,42 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
     `:`
      vec3 w=pow(abs(normalize(oceanNormal)),vec3(4.));w/=max(w.x+w.y+w.z,.001);
      vec3 p=oceanWorld;
-     vec2 a=p.zy*.46+vec2(.13,.37),b=p.xz*.46+vec2(.72,.13),c=p.xy*.46+vec2(.46,.62);
-     vec3 mineral=texture2D(uRock,a).rgb*w.x+texture2D(uRock,b).rgb*w.y+texture2D(uRock,c).rgb*w.z;
-     vec2 relief=texture2D(uRockRelief,a).rg*w.x+texture2D(uRockRelief,b).rg*w.y+texture2D(uRockRelief,c).rg*w.z;
-     vec2 broadUV=p.xz*.093+vec2(p.y*.055,-p.y*.068);
-     float biofilm=smoothstep(.51,.73,texture2D(uDetail,broadUV).z+(relief.r-.5)*.19);
-     float crust=smoothstep(.66,.82,texture2D(uDetail,broadUV*1.98+vec2(.1,.37)).z)*(1.-biofilm*.6);
-     vec3 film=mix(vec3(.90,.86,.75),vec3(.61,.73,.51),biofilm*.67);
-     film=mix(film,vec3(.86,.57,.55),crust*.45);
-     float surfHeight=relief.r*.055;
-     diffuseColor.rgb*=mineral*film+vec3(.031,.041,.039);
+     vec2 seed=vec2(stoneSeed,fract(stoneSeed*6.73));
+     vec2 geology=p.xz+vec2(p.y*.51,-p.y*.42);
+     vec3 broad=texture2D(uDetail,geology*.052+seed).rgb;
+     vec3 grain=texture2D(uDetail,mat2(.82,-.57,.57,.82)*geology*.139-seed*.49).rgb;
+
+     // Color, height and roughness share the warped projections and blend.
+     vec3 bend=(broad-.5)*2.34+(grain-.5)*.81;
+     vec3 q=p+bend;
+     vec2 a=q.zy*.37+seed+vec2(.13,.37),b=q.xz*.37+seed+vec2(.72,.13),c=q.xy*.37+seed+vec2(.46,.62);
+     mat2 turn=mat2(.57,-.82,.82,.57);
+     vec2 d=turn*(p.zy-bend.xy*.83)*.221-seed+vec2(.59,.71);
+     vec2 e=turn*(p.xz-bend.yz*.83)*.221-seed+vec2(.37,.12);
+     vec2 f=turn*(p.xy-bend.zx*.83)*.221-seed+vec2(.14,.90);
+     vec3 fineStone=texture2D(uRock,a).rgb*w.x+texture2D(uRock,b).rgb*w.y+texture2D(uRock,c).rgb*w.z;
+     vec3 broadStone=texture2D(uRock,d).rgb*w.x+texture2D(uRock,e).rgb*w.y+texture2D(uRock,f).rgb*w.z;
+     vec2 fineRelief=texture2D(uRockRelief,a).rg*w.x+texture2D(uRockRelief,b).rg*w.y+texture2D(uRockRelief,c).rg*w.z;
+     vec2 broadRelief=texture2D(uRockRelief,d).rg*w.x+texture2D(uRockRelief,e).rg*w.y+texture2D(uRockRelief,f).rg*w.z;
+     float blend=.25+.66*smoothstep(.34,.64,broad.b*.69+grain.r*.31);
+     vec3 mineral=mix(broadStone,fineStone,blend);
+     vec2 relief=mix(broadRelief,fineRelief,blend);
+
+     float exposure=smoothstep(.32,.71,broad.g*.62+grain.b*.38);
+     float biofilm=smoothstep(.47,.75,grain.g*.64+broad.r*.36+(relief.r-.5)*.18);
+     float crust=smoothstep(.53,.79,broad.b*.64+grain.r*.36)*(1.-biofilm*.7);
+     vec3 root=mix(vec3(.87,.91,.88),vec3(1.22,1.07,.91),exposure*(.79+stoneSeed*.21));
+     vec3 film=mix(root,vec3(.59,.72,.54),biofilm*.62);
+     film=mix(film,vec3(1.06,.84,.68),crust*.39);
+     float surfHeight=relief.r*.053+(grain.g-.5)*.014;
+     diffuseColor.rgb*=mineral*film+vec3(.027,.038,.039);
      float naturalRoughness=mix(.65,.96,relief.g)-biofilm*.08;
     `)
     .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=naturalRoughness;')
     .replace('#include <normal_fragment_maps>','normal=perturbNormalArb(-vViewPosition,normal,vec2(dFdx(surfHeight),dFdy(surfHeight)),faceDirection);')
     .replace('#include <aomap_fragment>','#include <aomap_fragment>\nreflectedLight.indirectDiffuse*=ao;');
   };
-  m.customProgramCacheKey=()=>sand?'scanned-reef-sand':'scanned-reef-stone';
+  m.customProgramCacheKey=()=>sand?'scanned-reef-sand':'scanned-reef-stone-mixed';
  }
  private weatheredHull(material:TT.MeshStandardMaterial){
   const base=material.onBeforeCompile;
@@ -422,13 +450,17 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
     const lod={near:high.mesh,far:low.mesh,bounds:high.bounds,grass:kind==='seagrass'};
     lods.push(lod);this.habitatLods.add(lod);
    }
-   for(const benthic of this.life.bottomForTile(tx,tz,plants)){
+   const benthicLife=this.life.bottomForTile(tx,tz,plants);
+   for(const benthic of benthicLife){
+    benthic.geometry.computeBoundingBox();
     group.add(benthic);owned.push(benthic.geometry);
+    this.floorCasters.add(benthic);
    }
    const releaseEels=this.discoveries.addSandBed(tx,tz,group);
    decorVolumes.push(...obstacles);
    return {group,release:()=>{
     releaseEels();
+    for(const benthic of benthicLife)this.floorCasters.delete(benthic);
     for(const lod of lods)this.habitatLods.delete(lod);
     for(const mesh of instances)mesh.dispose();
     for(const g of owned)g.dispose();
@@ -457,50 +489,83 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
   const mesh=new T.Points(geometry,material);mesh.frustumCulled=false;
   return mesh;
  }
+ private makeSky(){
+  const uniforms={uWaterNoise:{value:this.generated.noise},uSurfaceDetail:{value:this.generated.detail},uOceanTime:this.time};
+  const vertexShader='varying vec3 ray;void main(){ray=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
+  const geometry=new T.SphereGeometry(185,32,20);
+  const light=new T.ShaderMaterial({
+   uniforms,vertexShader,side:T.BackSide,depthWrite:false,
+   fragmentShader:`varying vec3 ray;${water}${surfaceWaves}${atmosphere}
+   void main(){
+    vec3 direction=normalize(ray);
+    float dry=smoothstep(-.011,.012,lensWaterline(cameraPosition,direction,uOceanTime));
+    vec3 color=waterLight(direction);
+    if(dry>.001) color=mix(color,openSea(cameraPosition,direction),dry);
+    gl_FragColor=vec4(color,1.);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+   }`,
+  });
+  this.sky=new T.Mesh(geometry,light);
+  this.sky.frustumCulled=false;
+  this.sky.renderOrder=-10;
+  this.scene.add(this.sky);
+  const wetLens=new T.ShaderMaterial({
+   uniforms,vertexShader,side:T.BackSide,depthTest:false,depthWrite:false,transparent:true,
+   fragmentShader:`varying vec3 ray;uniform float uOceanTime;${surfaceWaves}
+   void main(){
+    float h=lensWaterline(cameraPosition,normalize(ray),uOceanTime);
+    float rim=exp(-abs(h+.004)*208.);
+    float shadow=exp(-abs(h-.008)*130.);
+    float alpha=rim*.31+shadow*.18;
+    if(alpha<.01)discard;
+    gl_FragColor=vec4(mix(vec3(.041,.16,.21),vec3(.66,.88,.91),rim),alpha);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+   }`,
+  });
+  this.meniscus=new T.Mesh(geometry,wetLens);
+  this.meniscus.frustumCulled=false;
+  this.meniscus.renderOrder=14;
+  this.scene.add(this.meniscus);
+  this.geometries.push(geometry);
+  this.materials.push(light,wetLens);
+ }
  private surface(){
-  const geometry=new T.PlaneGeometry(600,600);
+  const geometry=new T.PlaneGeometry(2,2,64,64);
   geometry.rotateX(-Math.PI/2);
+  const position=geometry.getAttribute('position');
+  const stretch=(n:number)=>Math.sign(n)*Math.pow(Math.abs(n),2.85)*300;
+  for(let i=0;i<position.count;i++)position.setXYZ(i,stretch(position.getX(i)),0,stretch(position.getZ(i)));
+  geometry.computeBoundingSphere();
   const material=new T.ShaderMaterial({
-   uniforms:{uOceanTime:this.time,uSurfaceDetail:{value:this.generated.detail}},
-   vertexShader:'varying vec3 wp;void main(){wp=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}',
-   fragmentShader:`varying vec3 wp;uniform sampler2D uSurfaceDetail;${water}
+   uniforms:{uOceanTime:this.time,uSurfaceDetail:{value:this.generated.detail},uWaterNoise:{value:this.generated.noise}},
+   vertexShader:`varying vec3 wp;uniform float uOceanTime;${surfaceWaves}
+   void main(){
+    wp=(modelMatrix*vec4(position,1.)).xyz;
+    wp.y+=waveHeight(wp.xz,uOceanTime)*(1.-smoothstep(22.,65.,length(position.xz)));
+    gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);
+   }`,
+   fragmentShader:`varying vec3 wp;${water}${surfaceWaves}${atmosphere}
    void main(){
     vec3 V=normalize(wp-cameraPosition);
+    float aperture=lensWaterline(cameraPosition,V,uOceanTime);
+    if(aperture>.012)discard;
     vec2 p=wp.xz;
     vec2 speed=vec2(uOceanTime*.016,-uOceanTime*.011);
     vec3 longWave=texture2D(uSurfaceDetail,p*.058+speed).rgb;
     vec2 ripples=texture2D(uSurfaceDetail,p*.135-speed.yx+longWave.z*.21).rg-.5;
-    vec2 slope=(longWave.rg-.5)*.35+ripples*.23;
+    vec2 slope=(longWave.rg-.5)*.27+ripples*.21-waveSlope(p,uOceanTime);
     vec3 N=normalize(vec3(slope.x,1.,slope.y));
     float incidence=clamp(dot(V,N),0.,1.);
-    vec3 inward=normalize(vec3(V.x+slope.x*.32,V.y,V.z+slope.y*.32));
-    float light=pow(max(dot(inward,normalize(vec3(-.45,.86,-.25))),0.),20.);
-    float cap=smoothstep(.38,.76,incidence);
-    float wave=clamp(.72+dot(slope,vec2(.8,.68)),.47,1.08);
-    vec3 reflected=vec3(.013,.102,.142);
-    vec3 transmitted=waterLight(inward)*wave+vec3(.10,.18,.20)*light;
-    vec3 col=mix(reflected,transmitted,.34+.66*cap);
-    float fade=exp(-length(wp-cameraPosition)*.009);
-    float opacity=fade*(.70+.13*cap);
-    if(cameraPosition.y>=9.){
-      vec2 front=texture2D(uSurfaceDetail,p*.32+ripples*.11+speed*1.67).rg-.5;
-      vec2 chop=texture2D(uSurfaceDetail,mat2(.77,-.64,.64,.77)*p*.61+speed.yx*2.7).rg-.5;
-      vec3 surfaceNormal=normalize(vec3(slope.x*1.38+front.x*.18+chop.x*.075,1.,slope.y*1.42+front.y*.18+chop.y*.075));
-      float facing=clamp(dot(-V,surfaceNormal),0.,1.);
-      float fresnel=.026+.974*pow(1.-facing,4.8);
-      vec3 reflectedRay=reflect(V,surfaceNormal);
-      vec3 horizon=vec3(.51,.68,.72);
-      vec3 reflectedSky=mix(horizon,vec3(.08,.27,.43),smoothstep(0.,.69,reflectedRay.y));
-      vec3 sun=normalize(vec3(-.45,.86,-.25));
-      float towardSun=max(0.,dot(reflectedRay,sun));
-      float glint=.19*pow(towardSun,22.)+.92*pow(towardSun,142.);
-      float distance=length(wp-cameraPosition);
-      float crest=clamp(.13+longWave.z*.28+dot(front,vec2(.42,.32)),0.,1.);
-      vec3 sea=mix(vec3(.013,.111,.156),vec3(.031,.245,.284),crest);
-      col=mix(sea,reflectedSky,clamp(fresnel+.10,0.,1.))+vec3(1.,.89,.68)*glint;
-      col=mix(col,horizon,smoothstep(25.,185.,distance));
-      opacity=1.;
-    }
+    vec3 inward=normalize(vec3(V.x+slope.x*.36,max(.05,V.y*.73+.21),V.z+slope.y*.36));
+    float cap=smoothstep(.48,.76,incidence);
+    float wave=clamp(.81+dot(slope,vec2(.74,.66)),.55,1.13);
+    vec3 reflected=vec3(.012,.088,.146);
+    vec3 transmitted=mix(waterLight(inward),daylight(inward,false)*vec3(.27,.62,.74),.48)*wave;
+    vec3 col=mix(reflected,transmitted,.27+.73*cap);
+    float fade=exp(-length(wp-cameraPosition)*.013);
+    float opacity=fade*(.63+.23*cap)*(1.-smoothstep(-.010,.012,aperture));
     gl_FragColor=vec4(col,opacity);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -590,32 +655,41 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
   this.camera.lookAt(this.look);
   this.camera.updateMatrixWorld();
  }
- render(v:View,t:number,scuba=true){
+ render(v:View,t:number,scuba=true,aimed=false){
   if(scuba)this.exhalation.update(t,v);
   else if(this.exhalation.emitted)this.exhalation.reset();
-  this.aim(v);
+  if(!aimed)this.aim(v);
   this.time.value=t;
   this.sky.position.copy(this.camera.position);
+  this.meniscus.position.copy(this.camera.position);
   this.waterSurface.position.x=v.pos[0];
   this.waterSurface.position.z=v.pos[2];
-  this.underwaterScene.visible=v.pos[1]<shallowSite.waterline;
-  this.waterSurface.renderOrder=this.underwaterScene.visible?0:10;
+  const fromWave=v.pos[1]-surfaceHeight(v.pos[0],v.pos[2],t);
+  this.underwaterScene.visible=fromWave<.115;
+  this.waterSurface.visible=this.underwaterScene.visible;
+  this.meniscus.visible=Math.abs(fromWave)<.135;
   this.eye.value.copy(this.camera.position);
-  const habitatDetail=this.quality===0?7.5:11;
-  for(const lod of this.habitatLods){
-   const distance=lod.bounds.distanceToPoint(this.camera.position);
-   lod.near.visible=distance<habitatDetail;
-   lod.far.visible=distance>=habitatDetail&&distance<60;
-   lod.far.castShadow=!lod.grass||distance<15;
+  if(this.underwaterScene.visible){
+   const habitatDetail=this.quality===0?7.5:11;
+   for(const lod of this.habitatLods){
+    const distance=lod.bounds.distanceToPoint(this.camera.position);
+    lod.near.visible=distance<habitatDetail;
+    lod.far.visible=distance>=habitatDetail&&distance<60;
+    lod.far.castShadow=!lod.grass||distance<15;
+   }
+   for(const mesh of this.floorCasters){
+    mesh.castShadow=mesh.geometry.boundingBox!.distanceToPoint(this.camera.position)<19;
+   }
+   for(const r of this.terrainGroup.children)if(r.userData.reef||r.userData.wreck)
+    r.visible=(r.userData.bounds as TT.Box3).distanceToPoint(this.camera.position)<76;
+   const wreckDistance=(this.wreck.userData.bounds as TT.Box3).distanceToPoint(this.camera.position);
+   this.barnacleGrowth.visible=this.barnacleGrowth.userData.shells>0&&wreckDistance<17;
+   this.barnacleGrowth.castShadow=wreckDistance<7;
+   const x=v.pos[0]+Math.sin(v.yaw)*9,z=v.pos[2]-Math.cos(v.yaw)*9;
+   this.center.set(x,Math.min(v.pos[1],sandFloor(x,z)+2),z);
+   const size=36/this.sun.shadow.mapSize.x,lx=Math.round(this.center.dot(this.lightX)/size)*size,ly=Math.round(this.center.dot(this.lightY)/size)*size,lz=this.center.dot(this.lightDir);this.sun.target.position.copy(this.lightX).multiplyScalar(lx).addScaledVector(this.lightY,ly).addScaledVector(this.lightDir,lz);this.sun.position.copy(this.sun.target.position).addScaledVector(this.lightDir,60);this.gpu.shadowMap.needsUpdate=true;this.shadowUpdates++;
   }
-  for(const r of this.terrainGroup.children)if(r.userData.reef||r.userData.wreck)
-   r.visible=(r.userData.bounds as TT.Box3).distanceToPoint(this.camera.position)<76;
-  const wreckDistance=(this.wreck.userData.bounds as TT.Box3).distanceToPoint(this.camera.position);
-  this.barnacleGrowth.visible=this.barnacleGrowth.userData.shells>0&&wreckDistance<17;
-  this.barnacleGrowth.castShadow=wreckDistance<7;
-  const x=v.pos[0]+Math.sin(v.yaw)*9,z=v.pos[2]-Math.cos(v.yaw)*9;
-  this.center.set(x,Math.min(v.pos[1],sandFloor(x,z)+2),z);
-  const size=36/this.sun.shadow.mapSize.x,lx=Math.round(this.center.dot(this.lightX)/size)*size,ly=Math.round(this.center.dot(this.lightY)/size)*size,lz=this.center.dot(this.lightDir);this.sun.target.position.copy(this.lightX).multiplyScalar(lx).addScaledVector(this.lightY,ly).addScaledVector(this.lightDir,lz);this.sun.position.copy(this.sun.target.position).addScaledVector(this.lightDir,60);this.gpu.shadowMap.needsUpdate=true;this.shadowUpdates++;this.gpu.render(this.scene,this.camera);this.triangles=this.gpu.info.render.triangles;this.drawCalls=this.gpu.info.render.calls;
+  this.gpu.render(this.scene,this.camera);this.triangles=this.gpu.info.render.triangles;this.drawCalls=this.gpu.info.render.calls;
  }
  project(p:[number,number,number]):[number,number,number]{this.scratch.set(...p).sub(this.camera.position);const d=this.scratch.dot(this.camera.getWorldDirection(this.look));this.scratch.set(...p).project(this.camera);return [this.scratch.x,this.scratch.y,d];}
  resize(){const w=this.canvas.clientWidth||innerWidth,h=this.canvas.clientHeight||innerHeight,cap=this.quality===0?650000:1100000;this.gpu.setPixelRatio(Math.min(devicePixelRatio||1,this.quality===0?1:1.25,Math.sqrt(cap/(w*h))));this.gpu.setSize(w,h,false);this.bubbles.pixelHeight.value=this.gpu.getDrawingBufferSize(new T.Vector2()).y;this.camera.aspect=w/h;this.camera.updateProjectionMatrix();}

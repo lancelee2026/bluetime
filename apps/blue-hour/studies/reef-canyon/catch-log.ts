@@ -5,8 +5,8 @@ export type CatchCounts = Record<CatchKind, number>;
 export const tasks = {
   mixed: { title: '浅滩采集', goals: { crab: 3, scallop: 5 }, bonus: 100, detail: '螃蟹 3 只、扇贝 5 枚。可以分几潜完成。' },
   trail: { title: '循迹找蟹', goals: { crab: 3, scallop: 0 }, bonus: 80, detail: '捞到 3 只受惊逃跑的螃蟹，顺着泥沙追。' },
-  single: { title: '一潜拾贝', goals: { crab: 0, scallop: 3 }, bonus: 70, detail: '一口气捞够 3 枚扇贝，再上浮。' },
-  quiet: { title: '轻潜捕捞', goals: { crab: 1, scallop: 2 }, bonus: 90, detail: '一潜捞 1 只螃蟹、2 枚扇贝，全程别惊跑生物。' },
+  single: { title: '上浮前拾贝', goals: { crab: 0, scallop: 3 }, bonus: 70, detail: '上浮前捞齐 3 枚扇贝。' },
+  quiet: { title: '轻潜捕捞', goals: { crab: 1, scallop: 2 }, bonus: 90, detail: '上浮前捞 1 只螃蟹、2 枚扇贝，全程别惊跑生物。' },
   split: { title: '礁脚寻获', goals: { crab: 1, scallop: 2 }, bonus: 75, detail: '到西侧礁脚捞 1 只螃蟹，再去东侧海草边捞 2 枚扇贝。' },
 } as const;
 export type Task = keyof typeof tasks;
@@ -24,7 +24,7 @@ export const awards = [
   { title: '悄悄靠近', description: '累计捕捞 3 只螃蟹。', reward: '游快一点也不容易惊跑螃蟹。' },
   { title: '贝壳行家', description: '累计捕捞 5 枚扇贝。', reward: '捕捞扇贝的距离增加 0.4 米。' },
   { title: '满载而归', description: '首次完成任意一种浅滩任务。', reward: '' },
-  { title: '轻潜高手', description: '完成「轻潜捕捞」。', reward: '每次下潜多 4 秒。' },
+  { title: '轻潜高手', description: '完成「轻潜捕捞」。', reward: '轻潜捕捞多 4 秒。' },
 ] as const;
 
 type Profile = {
