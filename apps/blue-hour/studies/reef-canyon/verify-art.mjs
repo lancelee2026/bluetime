@@ -23,6 +23,7 @@ const sandOnly=args.includes('--sand-only');
 const snorkelFauna=args.includes('--snorkel-fauna');
 const octopusOnly=args.includes('--octopus');
 const shoreOptics=args.includes('--shore-optics');
+const crabClaws=args.includes('--crab-claws');
 const shoreQA=args.includes('--shore-qa');
 const scallopTask=args.includes('--scallop-task');
 const shadows=args.includes('--shadows');
@@ -209,6 +210,29 @@ import {surfaceHeight as waveAt} from './surface-view';
   document.querySelector('#depth')!.textContent='0.0 m';
   renderer.advance(time,view);rr.render(view,time,false);
 };
+(window as any).__inspectClaws=(angle:number,defense:number)=>{
+  paused=true;
+  const crab=(renderer.shallow as any).animals[0];
+  const {group}=crab;
+  const yaw=group.rotation.y,c=Math.cos(yaw)*crab.size,s=Math.sin(yaw)*crab.size;
+  crab.stride(.02,0,1,(x:number,z:number)=>
+    (floorAt(group.position.x+c*x+s*z,group.position.z-s*x+c*z)-group.position.y)/crab.size,defense);
+  const subject=group.position.clone().add(new T.Vector3(0,.22,-.09).applyAxisAngle(new T.Vector3(0,1,0),yaw));
+  const rr=renderer as any,offset=new T.Vector3(Math.sin(angle)*1.84,.53,-Math.cos(angle)*1.84)
+    .applyAxisAngle(new T.Vector3(0,1,0),yaw);
+  view.pos=subject.clone().add(offset).toArray();
+  const delta=subject.clone().sub(new T.Vector3(...view.pos));
+  view.yaw=Math.atan2(delta.x,-delta.z);view.pitch=Math.atan2(delta.y,Math.hypot(delta.x,delta.z));
+  document.querySelector<HTMLButtonElement>('#swim-guide')!.hidden=true;
+  rr.camera.fov=28;rr.camera.updateProjectionMatrix();
+  for(let i=0;i<15;i++)renderer.advance(4,view);
+  renderer.render(view,4,false);
+  const shell=group.children[0].children[0];
+  const g=shell.geometry,positions=g.attributes.position;
+  return Array.from(new Set(g.index.array) as Set<number>).map(i=>[
+    positions.getX(i),positions.getY(i),positions.getZ(i),
+  ]);
+};
 (window as any).__crabStance=()=>{
   const animal=(renderer.shallow as any).animals[0];
   const {group}=animal;
@@ -219,16 +243,8 @@ import {surfaceHeight as waveAt} from './surface-view';
   const ground=(x:number,z:number)=>(floorAt(group.position.x+c*x+s*z,group.position.z-s*x+c*z)-group.position.y)/animal.size;
   const shell=body.geometry.attributes.position,index=body.geometry.index;
   const center=new T.Vector3(),a=new T.Vector3(),b=new T.Vector3(),c0=new T.Vector3(),ab=new T.Vector3(),ac=new T.Vector3();
-  let surfaceArea=0;
-  for(let i=0;i<index.count;i+=3){
-    a.fromBufferAttribute(shell,index.getX(i));b.fromBufferAttribute(shell,index.getX(i+1));c0.fromBufferAttribute(shell,index.getX(i+2));
-    const area=ab.subVectors(b,a).cross(ac.subVectors(c0,a)).length();
-    center.addScaledVector(a.add(b).add(c0),area/3);
-    surfaceArea+=area;
-  }
-  center.divideScalar(surfaceArea);
-  const set=(time:number,effort:number,direction=1)=>{
-    animal.stride(time,effort,direction,ground);
+  const set=(time:number,effort:number,direction=1,defense=0)=>{
+    animal.stride(time,effort,direction,ground,defense);
     const apex=[],contact=[],planted=[];
 
     for(let leg=0;leg<8;leg++){
@@ -240,6 +256,16 @@ import {surfaceHeight as waveAt} from './surface-view';
       contact.push(gap);
       if(gap<.009)planted.push([x,z]);
     }
+
+    center.set(0,0,0);
+    let surfaceArea=0;
+    for(let i=0;i<index.count;i+=3){
+      a.fromBufferAttribute(shell,index.getX(i));b.fromBufferAttribute(shell,index.getX(i+1));c0.fromBufferAttribute(shell,index.getX(i+2));
+      const area=ab.subVectors(b,a).cross(ac.subVectors(c0,a)).length();
+      center.addScaledVector(a.add(b).add(c0),area/3);
+      surfaceArea+=area;
+    }
+    center.divideScalar(surfaceArea);
     body.updateMatrix();
     const loadCenter=center.clone().applyMatrix4(body.matrix);
     planted.sort(([x,z],[u,v])=>Math.atan2(z-loadCenter.z,x-loadCenter.x)-Math.atan2(v-loadCenter.z,u-loadCenter.x));
@@ -247,13 +273,15 @@ import {surfaceHeight as waveAt} from './surface-view';
       const [u,v]=planted[(i+1)%planted.length];
       return ((u-x)*(loadCenter.z-z)-(v-z)*(loadCenter.x-x))/Math.hypot(u-x,v-z);
     }));
-    return {pitch:body.rotation.x,apex,contact,supportMargin};
+    const front=new T.Vector3(0,.24,-.17).applyMatrix4(body.matrix);
+    const rear=new T.Vector3(0,.24,.047).applyMatrix4(body.matrix);
+    return {pitch:body.rotation.x,frontRise:front.y-rear.y,apex,contact,supportMargin};
   };
-  const rest=set(0,0),step=set(.06,.82),support=[];
+  const rest=set(0,0),step=set(.06,.82),raised=set(.03,0,1,1),support=[];
   for(const direction of [-1,1])
     for(let i=0;i<32;i++)support.push(set(i/96,.82,direction).supportMargin);
   set(0,0);
-  return {rest,step,minSupport:Math.min(...support)};
+  return {rest,step,raised,minSupport:Math.min(...support)};
 };
 (window as any).__inspectBottomLight=(t0:number,deep:boolean)=>{
   paused=true;
@@ -532,7 +560,20 @@ try{
   });
   await page.goto(origin.href);
   await page.waitForFunction(()=>document.body.dataset.ready==='true');
-  if(shoreOptics){
+  if(crabClaws){
+    for(const [name,angle] of [['front',.16],['side',.8]]){
+      const rest=await page.evaluate(angle=>window.__inspectClaws(angle,0),angle);
+      await page.screenshot({path:resolve(evidence,'tucked-'+name+'.png')});
+      const raised=await page.evaluate(angle=>window.__inspectClaws(angle,1),angle);
+      await page.screenshot({path:resolve(evidence,'raised-'+name+'.png')});
+      assert(rest.some((v,i)=>Math.abs(raised[i][1]-v[1])>.09),'the articulated claw lifts');
+      const center=rest.map((v,i)=>({v,i})).filter(({v})=>Math.abs(v[0])<.105&&v[1]>.19&&v[2]>-.142);
+      assert(center.length>40&&center.every(({v,i})=>v.every((axis,j)=>axis===raised[i][j])),
+        'posing both claws leaves the central shell intact');
+    }
+    assert.deepEqual(errors,[]);
+    console.log('Rendered the tucked and raised claw poses from the front and side');
+  }else if(shoreOptics){
     await page.setViewportSize({width:1000,height:650});
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     const samples=[];
@@ -546,12 +587,16 @@ try{
       await page.screenshot({path:resolve(evidence,name+'.png')});
     }
     const crab=await page.evaluate(()=>window.__crabStance());
-    assert(crab.rest.pitch>.14&&crab.rest.pitch<.21&&crab.step.pitch>.10&&crab.step.pitch<crab.rest.pitch);
+    assert(crab.rest.pitch>.39&&crab.step.pitch>.26&&crab.step.pitch<crab.rest.pitch);
+    assert(crab.rest.frontRise>.084&&crab.raised.frontRise>crab.rest.frontRise,
+      'the front edge of the shell lifts around the lower rear');
     assert(Math.min(...crab.rest.apex)>.029,'each knee arches above its own hip');
     assert(crab.rest.contact.every(gap=>gap>0&&gap<.008),'all eight resting toes reach the seafloor');
     assert(crab.step.contact.filter(gap=>gap<.01).length>=4&&Math.max(...crab.step.contact)>.021,
       'one set of legs supports weight as the other set swings');
-    assert(crab.minSupport>.023&&crab.rest.supportMargin>.023,'center estimate stays within the planted feet in both directions');
+    assert(crab.minSupport>.023&&crab.rest.supportMargin>.023&&crab.raised.supportMargin>.023,
+      'the center estimate remains inside the planted feet at rest, walking and displaying: '+
+      JSON.stringify({walk:crab.minSupport,rest:crab.rest.supportMargin,raised:crab.raised.supportMargin}));
     assert.deepEqual(errors,[]);
     await writeFile(resolve(evidence,'shore-optics.json'),JSON.stringify({samples,crab},null,2));
     console.log('Rendered fixed views of wind crests and shallow-to-deep focusing',samples);
@@ -676,10 +721,10 @@ try{
         await held.waitForFunction(id=>document.body.dataset.lastFled===id,id,{timeout:10000});
       }finally{await held.keyboard.up('w');}
       await held.waitForFunction(id=>document.body.dataset.escape?.startsWith(id+','),id);
-      if(kind==='scallop')await held.waitForFunction(id=>{
+      await held.waitForFunction(([id,kind])=>{
         const pose=document.body.dataset.escape?.split(',')||[];
-        return pose[0]===id&&Number(pose[6])>.42;
-      },id);
+        return pose[0]===id&&Number(pose[6])>(kind==='crab'?.70:.42);
+      },[id,kind]);
       await held.screenshot({path:resolve(evidence,kind+'-escape.png')});
       await held.waitForFunction(id=>!document.body.dataset.escape?.startsWith(id+','),id);
       const flight=(await held.evaluate(()=>window.flight)).filter(frame=>frame.startsWith(id+','))
@@ -687,6 +732,11 @@ try{
       assert(flight.length>=14);
       const a=flight.at(0),b=flight.at(-1);
       assert(Math.hypot(a[0]-b[0],a[2]-b[2])>.9);
+      if(kind==='crab'){
+        const warning=flight.find(frame=>frame[4]>.90);
+        assert(warning&&Math.hypot(warning[0]-a[0],warning[2]-a[2])<.035,'claws rise while the crab still holds its ground');
+        assert(flight.slice(-5).every(frame=>frame[4]<.02),'claws settle after the warning');
+      }
       if(kind==='scallop'){
         const gapes=flight.map(frame=>frame[4]);
         assert(Math.max(...flight.map(frame=>frame[3]))>.37);

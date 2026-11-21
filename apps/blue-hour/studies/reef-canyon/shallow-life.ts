@@ -256,7 +256,8 @@ export class ShallowLife {
       if(crab&&!animal.walking&&!animal.fleeing&&time>animal.leaveAt&&time>animal.until)
         this.wander(animal,time);
       const elapsed = time - animal.start;
-      const progress = Math.min(1, elapsed / animal.duration);
+      const warning = crab && animal.fleeing ? .29 : 0;
+      const progress = T.MathUtils.clamp((elapsed-warning) / animal.duration,0,1);
       const moving = (animal.walking||animal.fleeing) && progress < 1;
       const fleeing = moving && animal.fleeing;
       if(moving&&animal.walking)this.roamingCrabs++;
@@ -278,17 +279,20 @@ export class ShallowLife {
         animal.group.rotation.y=animal.baseYaw+turn*T.MathUtils.smoothstep(progress,0,.24);
       }
       const distance = Math.hypot(x-p.x,y-p.y-.12,z-p.z);
+      const defense=crab&&fleeing
+        ? T.MathUtils.smoothstep(elapsed,0,.16)*(1-T.MathUtils.smoothstep(elapsed,.24,.62)) : 0;
       if (animal.stride && distance < 8 && time-animal.lastPose > (moving ? .026 : .055)) {
         const dt=Math.min(.12,time-Math.max(0,animal.lastPose));
         animal.lastPose = time;
-        const effort=fleeing?.90-.32*progress:animal.walking?.32+.38*Math.sin(progress*Math.PI):.055;
+        const showing=fleeing&&elapsed<warning;
+        const effort=fleeing&&!showing?.90-.32*progress:animal.walking?.32+.38*Math.sin(progress*Math.PI):.055;
         animal.gait+=dt*(.41+effort*.79);
         const yaw=animal.group.rotation.y, scale=animal.size, c=Math.cos(yaw)*scale, s=Math.sin(yaw)*scale;
         animal.stride(animal.gait+animal.restYaw,effort,
           Math.cos(animal.moveYaw-animal.baseYaw) >= 0 ? 1 : -1,
-          (x,z)=>(floorAt(p.x+x*c+z*s,p.z-x*s+z*c)-p.y)/scale);
+          (x,z)=>(floorAt(p.x+x*c+z*s,p.z-x*s+z*c)-p.y)/scale,defense);
       }
-      let pitch = 0, gape = 0;
+      let pitch = 0, gape = defense;
       if (animal.shell) {
         const envelope = fleeing ? T.MathUtils.smoothstep(progress,0,.16)*(1-T.MathUtils.smoothstep(progress,.68,1)) : 0;
         const cycle = elapsed * 3.5 % 1;

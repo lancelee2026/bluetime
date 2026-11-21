@@ -219,11 +219,9 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
      vec3 sandPhoto=mix(texture2D(uSand,sandBroad).rgb,texture2D(uSand,sandUV).rgb,spread);
      vec2 sandRelief=mix(texture2D(uSandRelief,sandBroad).rg,texture2D(uSandRelief,sandUV).rg,spread);
      vec3 rubble=texture2D(uGravel,xz*.87).rgb;
-     float phase=xz.x*11.+xz.y*5.1+2.2*bed.r+2.3*shoal.g;
-     float rip=pow(.5+.5*sin(phase),1.7);
-     float surfHeight=rip*.009*(1.-gravelCover*.7)+sandRelief.r*.019+dot(rubble,vec3(.333))*.018*gravelCover;
+     float surfHeight=(sandRelief.r-.5)*.023+dot(rubble,vec3(.333))*.018*gravelCover;
      vec3 sandColor=mix(vec3(.89,.82,.68),vec3(1.1,1.02,.87),channel);
-     diffuseColor.rgb*=mix(sandPhoto*sandColor*(.78+.18*rip)+vec3(.087,.079,.066),
+     diffuseColor.rgb*=mix(sandPhoto*sandColor*.85+vec3(.087,.079,.066),
        vec3(.127,.148,.123)+rubble*.65,gravelCover*.56);
      float naturalRoughness=mix(.78,.99,sandRelief.g);
     `:`
