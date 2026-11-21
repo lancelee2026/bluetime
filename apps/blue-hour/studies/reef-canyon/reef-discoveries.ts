@@ -11,7 +11,7 @@ const up = new T.Vector3(0,1,0);
 const tau = 2*Math.PI;
 const length = .58;
 export const firstEelBed = [-2.8,4.8] as const;
-const burrowSites = [firstEelBed,[-6,-31],[17,-54],[-35,21],[49,-104]];
+const burrowSites = [firstEelBed,[-3.4,-29.1],[17,-54],[-35,21],[49,-104]];
 const hash = (x: number,z: number) => {
   let bits=Math.imul(x+913,0x45d9f3b)^Math.imul(z-383,0x119de1f3);
   bits=Math.imul(bits^(bits>>>16),0x7feb352d);

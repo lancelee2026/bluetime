@@ -1,11 +1,10 @@
 import * as T from 'three';
 import type * as TT from '../../node_modules/@types/three/index';
 import { blocksCaptureView, floorAt, meshClearance } from './landscape';
+import {decodeAuditedGeometry} from './audit-mesh';
+import {octopusModel,octopusLandmarks,octopusArms} from './octopus-asset';
 
-const armCount=8, segments=28, radial=10, suckers=18;
 const habitat=new T.Vector3(-5.65,0,-32.1);
-const colors=[new T.Color(0x825547),new T.Color(0xb48467),new T.Color(0xd0ad8e)];
-const lengths=[1.15,.88,.71,.95,1.18,.80,1.03,1.11];
 type Point=[number,number,number];
 type State='resting'|'alert'|'retreating'|'sheltered'|'returning';
 const bodyAt=(x:number,z:number):Point=>[x,floorAt(x,z)+.42,z];
@@ -49,198 +48,243 @@ function escapePath(origin:TT.Vector3,eye:Point) {
   }
   return path.reverse();
 }
-const up=new T.Vector3(0,1,0), down=new T.Vector3(0,-1,0);
+const down=new T.Vector3(0,-1,0);
+const clamp=T.MathUtils.clamp,smooth=T.MathUtils.smoothstep;
+const armCount=8;
+const jointCount=24;
+// Length, splay and how closely each limb's curled tip settles to the floor.
+const restingArms=[
+  [.63,.36,.14],[.77,-.38,.48],[.98,-.14,.36],[.90,.15,.53],
+  [.70,-.30,.22],[.93,.24,.45],[.65,-.28,.17],[.62,.27,.29],
+];
+
+type Joint={rest:TT.Vector3;point:TT.Vector3;turn:TT.Quaternion;rim:TT.Vector3;
+  outward:TT.Vector3;across:TT.Vector3;radius:number};
+type Binding={arm:number;at:number;weight:number};
+type SkinMesh={mesh:TT.Mesh;rest:Float32Array;normals:Float32Array;bindings:Binding[]};
+
+function armJoints(){
+  return octopusArms.map(arm=>arm.map(data=>({
+    rest:new T.Vector3(...data.slice(0,3)),point:new T.Vector3(),turn:new T.Quaternion(),
+    rim:new T.Vector3(...data.slice(3,6)),outward:new T.Vector3(...data.slice(6,9)),
+    across:new T.Vector3(...data.slice(9,12)),radius:data[12],
+  })));
+}
+
+function bindArms(geometry:TT.BufferGeometry,arms:Joint[][]):Binding[]{
+  const bindings:Binding[]=[];
+  const position=geometry.attributes.position;
+  const point=new T.Vector3(),line=new T.Vector3(),probe=new T.Vector3();
+  for(let i=0;i<position.count;i++){
+    point.fromBufferAttribute(position as TT.BufferAttribute,i);
+    // Dorsal mantle stays free to ventilate without being pulled by the rear arms.
+    if(point.y>.176&&point.z<.04){
+      bindings.push({arm:0,at:0,weight:0});
+      continue;
+    }
+    let best=Infinity,arm=0,at=0;
+    for(let a=0;a<armCount;a++)for(let j=0;j<jointCount-1;j++){
+      const start=arms[a][j].rest,end=arms[a][j+1].rest;
+      line.subVectors(end,start);
+      const u=clamp(probe.subVectors(point,start).dot(line)/line.lengthSq(),0,1);
+      const gap=probe.copy(start).addScaledVector(line,u).distanceToSquared(point);
+      if(gap<best){best=gap;arm=a;at=j+u;}
+    }
+    const weight=smooth(at,1,6)*(1-smooth(Math.sqrt(best),.043,.092));
+    bindings.push({arm,at,weight});
+  }
+  // Nearby turns in a curled tip can be closer than the adjacent centreline segment.
+  // Keep the longitudinal binding continuous along the actual connected skin.
+  const edges=Array.from({length:bindings.length},()=>new Set<number>());
+  const index=geometry.index!.array;
+  for(let i=0;i<index.length;i+=3){
+    for(let k=0;k<3;k++){
+      const a=index[i+k],b=index[i+(k+1)%3];
+      if(bindings[a].arm!==bindings[b].arm||Math.min(bindings[a].at,bindings[b].at)<7)continue;
+      edges[a].add(b);edges[b].add(a);
+    }
+  }
+  let coordinates=Float32Array.from(bindings,binding=>binding.at);
+  const next=coordinates.slice();
+  for(let pass=0;pass<9;pass++){
+    for(let i=0;i<coordinates.length;i++){
+      if(!edges[i].size)continue;
+      let sum=0;
+      for(const j of edges[i])sum+=coordinates[j];
+      next[i]=(bindings[i].at*.09+sum/edges[i].size*.91)*.45+coordinates[i]*.55;
+    }
+    coordinates.set(next);
+  }
+  for(let i=0;i<coordinates.length;i++)bindings[i].at=coordinates[i];
+  return bindings;
+}
+
+function cupsGeometry(){
+  // Rounded attachment, thin raised rim, then the dark recessed infundibulum.
+  const profile=[[.45,.43],[.72,.20],[.96,-.10],[.99,-.24],[.79,-.30],[.57,-.18],[.24,.025],[0,.10]];
+  const palette=[0x9c7869,0xc39d84,0xd7b596,0xe2c6a8,0xc49c83,0xa27862,0x724f45,0x4c3530];
+  profile.reverse();
+  palette.reverse();
+  const geometry=new T.LatheGeometry(profile.map(([x,y])=>new T.Vector2(x,y)),12);
+  const colors=[];
+  for(let i=0;i<geometry.attributes.position.count;i++){
+    const color=new T.Color(palette[i%profile.length]);
+    colors.push(color.r,color.g,color.b);
+  }
+  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  return geometry;
+}
 
 export class ReefOctopus {
   readonly group = new T.Group();
   readonly geometries: TT.BufferGeometry[]=[];
-  private readonly arms: TT.BufferGeometry;
-  private readonly cups: TT.InstancedMesh;
+  readonly camouflage={value:0};
+  state:State='resting';
+  active=false;
+
+  private readonly joints=armJoints();
+  private readonly skin:SkinMesh;
+  private readonly cups:TT.InstancedMesh;
   private readonly pose=new T.Object3D();
-  private readonly center=new T.Vector3();
-  private readonly samples=Array.from({length:segments+1},()=>new T.Vector3());
-  private readonly reaches=new Float32Array(armCount).fill(1);
-  private readonly mantle:TT.Mesh;
+  private readonly fromAxis=new T.Vector3();
+  private readonly toAxis=new T.Vector3();
+  private readonly point=new T.Vector3();
+  private readonly normal=new T.Vector3();
+  private readonly offset=new T.Vector3();
+  private readonly other=new T.Vector3();
+  private readonly rotation=new T.Quaternion();
+  private readonly restRotation=new T.Quaternion();
+  private readonly reach=new Float32Array(armCount).fill(1);
   private route:Point[]=[];
   private trail:Point[]=[];
   private waypoint=0;
   private since=0;
   private hiddenSince=0;
-  private lean=0;
-  readonly camouflage={value:0};
-  state:State='resting';
-  private readonly axis=new T.Vector3();
-  private readonly normal=new T.Vector3();
-  private readonly bend=new T.Vector3();
-  private readonly facing=new T.Vector3();
   private last=-Infinity;
-  private retreat=0;
-  active=false;
+  private compress=0;
+  private gait=0;
+  private velocity=0;
 
-  constructor(scene:TT.Object3D,skin:TT.MeshStandardMaterial,rim:TT.MeshStandardMaterial,
-    dark:TT.MeshStandardMaterial,iris:TT.MeshStandardMaterial) {
+  constructor(scene:TT.Object3D,skin:TT.MeshStandardMaterial,rim:TT.MeshStandardMaterial,features:TT.MeshStandardMaterial) {
     this.group.position.copy(habitat);
     this.group.rotation.y=.38;
-    this.group.position.y=floorAt(habitat.x,habitat.z)+.015;
+    this.group.position.y=floorAt(habitat.x,habitat.z)+.007;
     scene.add(this.group);
 
-    function paint(geometry:TT.BufferGeometry) {
-      const position=geometry.attributes.position, shades=[];
-      const color=new T.Color();
-      for(let i=0;i<position.count;i++){
-        const x=position.getX(i),y=position.getY(i),z=position.getZ(i);
-        const pigment=.50+.16*Math.sin(15*x+8*z)+.13*Math.sin(19*z-13*y+Math.sin(9*x));
-        color.copy(colors[0]).lerp(colors[1],pigment).lerp(colors[2],T.MathUtils.clamp((.20-y)*1.15,0,.30));
-        shades.push(color.r,color.g,color.b);
-      }
-      geometry.setAttribute('color',new T.Float32BufferAttribute(shades,3));
-      geometry.setAttribute('skinCoordinate',position.clone());
-      return geometry;
-    }
-    const mantle=new T.SphereGeometry(1,48,32);
-    const shape=mantle.attributes.position;
-    for(let i=0;i<shape.count;i++){
-      const x=shape.getX(i),y=shape.getY(i),z=shape.getZ(i);
-      const seed=Math.sin(19*x+14*z+2*y)*Math.cos(14*y-15*z);
-      const papilla=.021*Math.max(0,y+.3)*Math.max(0,seed)**2.8;
-      shape.setXYZ(i,x*(.27-.055*z+papilla),y*(.229+papilla)+.265-.087*z,z*.435-.352+papilla*z);
-    }
-    mantle.computeVertexNormals();
-    const head=new T.SphereGeometry(1,36,24);
-    head.scale(.240,.153,.295);
-    head.translate(0,.189,.021);
-    this.geometries.push(mantle,head);
-    this.mantle=new T.Mesh(paint(mantle),skin);
-    const headMesh=new T.Mesh(paint(head),skin);
-    for(const mesh of [this.mantle,headMesh]) {
-      mesh.castShadow=mesh.receiveShadow=true;
-      this.group.add(mesh);
-    }
-    const spirit=new T.SphereGeometry(1,24,16);
-    const browShape=new T.SphereGeometry(1,28,18);
-    browShape.scale(.066,.049,.078);paint(browShape);
-    this.geometries.push(spirit,browShape);
-    for(const side of [-1,1]){
-      const brow=new T.Mesh(browShape,skin);
-      brow.position.set(.174*side,.259,.170);brow.rotation.z=-side*.3;this.group.add(brow);
-      const eye=new T.Group();
-      eye.position.set(.220*side,.269,.213);eye.rotation.y=side*1.05;
-      const irisMesh=new T.Mesh(spirit,iris);
-      irisMesh.scale.set(.031,.024,.012);
-      const pupil=new T.Mesh(spirit,dark);
-      pupil.scale.set(.029,.006,.004);pupil.position.z=.011;
-      eye.add(irisMesh,pupil);
-      this.group.add(eye);
-    }
-    const indices=[];
-    for(let a=0;a<armCount;a++)for(let j=0;j<segments;j++)for(let k=0;k<radial;k++){
-      const l=(a*(segments+1)+j)*radial+k;
-      const n=l-k+(k+1)%radial;
-      indices.push(l,l+radial,n,n,l+radial,n+radial);
-    }
-    const count=armCount*(segments+1)*radial;
-    this.arms=new T.BufferGeometry();
-    this.arms.setAttribute('position',new T.Float32BufferAttribute(new Float32Array(count*3),3).setUsage(T.DynamicDrawUsage));
-    this.arms.setAttribute('normal',new T.Float32BufferAttribute(new Float32Array(count*3),3).setUsage(T.DynamicDrawUsage));
-    this.arms.setAttribute('color',new T.Float32BufferAttribute(new Float32Array(count*3),3));
-    const stableSkin=[];
-    for(let a=0;a<armCount;a++)for(let j=0;j<=segments;j++)for(let k=0;k<radial;k++){
-      const theta=k/radial*Math.PI*2,bearing=(a+.22)*Math.PI/4,arc=j/segments*lengths[a];
-      stableSkin.push(Math.cos(bearing)*arc+.09*Math.cos(theta),.09*Math.sin(theta),Math.sin(bearing)*arc);
-    }
-    this.arms.setAttribute('skinCoordinate',new T.Float32BufferAttribute(stableSkin,3));
-    this.arms.setIndex(indices);
-    this.arms.boundingSphere=new T.Sphere(new T.Vector3(),2.2);
-    this.geometries.push(this.arms);
-    const armMesh=new T.Mesh(this.arms,skin);
-    armMesh.castShadow=armMesh.receiveShadow=true;
-    this.group.add(armMesh);
-    const mouth=new T.TorusGeometry(1,.24,6,10);
-    mouth.rotateX(Math.PI/2);
-    this.geometries.push(mouth);
-    this.cups=new T.InstancedMesh(mouth,rim,armCount*suckers*2);
+    const geometry=decodeAuditedGeometry(octopusModel);
+    const rest=new Float32Array(geometry.attributes.position.array),normals=new Float32Array(geometry.attributes.normal.array);
+    geometry.setAttribute('skinCoordinate',new T.BufferAttribute(rest,3));
+    geometry.attributes.position.setUsage(T.DynamicDrawUsage);
+    geometry.attributes.normal.setUsage(T.DynamicDrawUsage);
+    geometry.boundingSphere=new T.Sphere(new T.Vector3(),1.25);
+    const mesh=new T.Mesh(geometry,skin);
+    mesh.castShadow=mesh.receiveShadow=true;
+    this.skin={mesh,rest,normals,bindings:bindArms(geometry,this.joints)};
+    this.group.add(mesh);
+    const featureGeometry=decodeAuditedGeometry(octopusLandmarks);
+    const featureMesh=new T.Mesh(featureGeometry,features);
+    featureMesh.receiveShadow=true;
+    this.group.add(featureMesh);
+    const cups=cupsGeometry();
+    this.cups=new T.InstancedMesh(cups,rim,armCount*jointCount);
     this.cups.instanceMatrix.setUsage(T.DynamicDrawUsage);
     this.cups.frustumCulled=false;
     this.cups.receiveShadow=true;
     this.group.add(this.cups);
+    this.geometries.push(geometry,featureGeometry,cups);
     this.rebuild(0,0);
   }
 
-  private armPoint(a:number,u:number,time:number,reach:number,target:TT.Vector3) {
-    const phase=a*2.392;
-    const bearing=(a+.22)*Math.PI/4;
-    const flex=Math.sin(time*.92+phase-u*5.7);
-    const curl=Math.sin(time*.57+phase)*.9+Math.cos(phase)*.65;
-    const distal=u*u*u;
-    const pace=this.state==='retreating'?time*7.2:time*1.04;
-    const sweep=.5+.5*Math.sin(pace+phase+u*2.6);
-    const heading=bearing+u*u*(.22*Math.cos(phase)+.30*flex)+distal*curl
-      +this.retreat*Math.sin(Math.PI/2-bearing)*u*.83;
-    const length=lengths[a]*(1.-.42*this.retreat)*reach;
-    const radius=.088+length*(u-.17*distal*Math.abs(curl))*(1.-.16*sweep*u);
-    const x=Math.cos(heading)*radius,z=Math.sin(heading)*radius;
-    const yaw=this.group.rotation.y,c=Math.cos(yaw),sin=Math.sin(yaw);
-    const bed=floorAt(this.group.position.x+c*x+sin*z,this.group.position.z+c*z-sin*x)-this.group.position.y;
-    const base=.15*(1-u)**3+.064*Math.sin(u*Math.PI);
-    const lift=.22*distal*sweep*sweep*(1.-this.retreat*.45)+this.retreat*.115*Math.sin(u*2.3);
-    return target.set(x,Math.max(.015,bed+.028)+base+lift,z);
+  private poseArms(time:number,dt:number) {
+    const {position,rotation}=this.group;
+    const yaw=rotation.y,c=Math.cos(yaw),s=Math.sin(yaw);
+    const base=floorAt(position.x,position.z);
+    for(let a=0;a<armCount;a++){
+      const arm=this.joints[a],origin=arm[0].rest;
+      const phase=(this.gait+a*.382)%1;
+      const planted=phase<.64;
+      const stride=planted?.5-phase/.64:smooth(phase,.64,1)-.5;
+      const stepHeight=planted?0:Math.sin((phase-.64)/.36*Math.PI)*.067;
+      const explore=a===2||a===5 ? Math.max(0,Math.sin(time*.69+a*1.8))**3:0;
+      let clear=1;
+      for(let j=4;j<jointCount;j+=3){
+        const rest=arm[j].rest;
+        const x=origin.x+(rest.x-origin.x)*(1-this.compress*.33);
+        const z=origin.z+(rest.z-origin.z)*(1-this.compress*.37);
+        const wx=position.x+c*x+s*z,wz=position.z+c*z-s*x;
+        if(meshClearance([wx,floorAt(wx,wz)+.087,wz],.07)>.003){clear=Math.min(clear,.39+j*.022);break;}
+      }
+      this.reach[a]+=(clear-this.reach[a])*(1-Math.exp(-dt*(clear<this.reach[a]?24:5)));
+      const [length,splay,settle]=restingArms[a];
+      const load=smooth(this.velocity,.04,.36);
+      for(let j=0;j<jointCount;j++){
+        const joint=arm[j],rest=joint.rest;
+        // Keep the last curled section together, including the back of the fold.
+        const active=smooth(j,0,14), tip=smooth(j,6,14);
+        const tuck=1-active*(1-length*this.reach[a]+this.compress*.19);
+        const spread=splay*active, cs=Math.cos(spread),sn=Math.sin(spread);
+        const dx=rest.x-origin.x,dz=rest.z-origin.z;
+        const x=origin.x+(cs*dx+sn*dz)*tuck+tip*explore*.047*Math.sin(time*1.3+a);
+        const z=origin.z+(cs*dz-sn*dx)*tuck+active*stride*load*.405;
+        const wx=position.x+c*x+s*z,wz=position.z+c*z-s*x;
+        const bed=floorAt(wx,wz)-base;
+        const y=rest.y*(1-tip*(settle+this.compress*.18))+bed*smooth(j,0,8)
+          +active*stepHeight*load+tip*explore*.078;
+        joint.point.set(x,y,z);
+      }
+      for(let j=0;j<jointCount;j++){
+        const start=arm[Math.max(0,j-1)],end=arm[Math.min(jointCount-1,j+1)];
+        this.fromAxis.subVectors(end.rest,start.rest).normalize();
+        this.toAxis.subVectors(end.point,start.point).normalize();
+        arm[j].turn.setFromUnitVectors(this.fromAxis,this.toAxis);
+      }
+    }
   }
 
   private rebuild(time:number,dt:number) {
-    const {position,normal,color}=this.arms.attributes;
-    let index=0,cup=0;
-    const tint=new T.Color(),yaw=this.group.rotation.y,c=Math.cos(yaw),sin=Math.sin(yaw);
-    for(let a=0;a<armCount;a++){
-      let allowed=1;
-      for(const u of [.43,.70,.96]){
-        this.armPoint(a,u,time,1,this.center);
-        const x=this.center.x,z=this.center.z;
-        if(meshClearance([this.group.position.x+c*x+sin*z,this.group.position.y+this.center.y+.1,
-          this.group.position.z+c*z-sin*x],.14)>.006){allowed=u*.72;break;}
+    this.poseArms(time,dt);
+    const {mesh,rest,normals,bindings}=this.skin;
+    const {position,normal}=mesh.geometry.attributes;
+    const pulse=Math.sin(time*(this.state==='alert'?4.8:2.85));
+    for(let i=0;i<bindings.length;i++){
+      const {arm,at,weight}=bindings[i];
+      const j=Math.min(jointCount-2,Math.floor(at)),u=at-j;
+      const a=this.joints[arm][j],b=this.joints[arm][j+1];
+      this.point.fromArray(rest,i*3);
+      this.normal.fromArray(normals,i*3);
+      if(weight>0.001){
+        this.rotation.copy(a.turn).slerp(b.turn,u).slerp(this.restRotation,.48*smooth(at,14,21));
+        this.offset.copy(a.rest).lerp(b.rest,u);
+        this.other.copy(this.point).sub(this.offset).applyQuaternion(this.rotation)
+          .add(this.offset.copy(a.point).lerp(b.point,u));
+        this.point.lerp(this.other,weight);
+        this.other.copy(this.normal).applyQuaternion(this.rotation);
+        this.normal.lerp(this.other,weight).normalize();
       }
-      this.reaches[a]+=(allowed-this.reaches[a])*(allowed<this.reaches[a]?1:1-Math.exp(-dt*4));
-      for(let j=0;j<=segments;j++)this.armPoint(a,j/segments,time,this.reaches[a],this.samples[j]);
-      for(let j=0;j<=segments;j++){
-        const u=j/segments;
-        this.center.copy(this.samples[j]);
-        this.axis.subVectors(this.samples[Math.min(segments,j+1)],this.samples[Math.max(0,j-1)]).normalize();
-        this.normal.crossVectors(this.axis,up).normalize();
-        this.bend.crossVectors(this.normal,this.axis).normalize();
-        const twist=.48*u*u*Math.sin(time*1.09+a*2.16+u*5.2);
-        const radius=.093*(1-u)**.86+.0031;
-        for(let k=0;k<radial;k++){
-          const theta=k/radial*Math.PI*2+twist;
-          const direction=this.pose.position.copy(this.normal).multiplyScalar(Math.cos(theta)).addScaledVector(this.bend,Math.sin(theta));
-          const w=(.80+.09*Math.sin(theta*2))*radius;
-          position.setXYZ(index,this.center.x+direction.x*w,this.center.y+direction.y*w,this.center.z+direction.z*w);
-          normal.setXYZ(index,direction.x,direction.y,direction.z);
-          tint.copy(colors[0]).lerp(colors[1],.43+.15*Math.sin(u*6+a*1.8));
-          tint.lerp(colors[2],T.MathUtils.clamp(-direction.y*.54,0,.54));
-          color.setXYZ(index++,tint.r,tint.g,tint.b);
-        }
-      }
-      if(!this.cups.visible)continue;
-      for(let i=0;i<suckers;i++){
-        const u=(i+1)/(suckers+1), f=u*segments,j=Math.floor(f);
-        this.center.copy(this.samples[j]).lerp(this.samples[j+1],f-j);
-        this.axis.subVectors(this.samples[j+1],this.samples[j]).normalize();
-        this.normal.crossVectors(this.axis,up).normalize();
-        this.bend.crossVectors(this.normal,this.axis).normalize();
-        this.bend.applyAxisAngle(this.axis,.48*u*u*Math.sin(time*1.09+a*2.16+u*5.2));
-        const thickness=.093*(1-u)**.86+.0031;
-        for(const side of [-1,1]){
-          const facing=this.facing.copy(this.normal).multiplyScalar(side*.40).addScaledVector(this.bend,-.91).normalize();
-          this.pose.position.copy(this.center).addScaledVector(facing,thickness*.74);
-          this.pose.quaternion.setFromUnitVectors(down,facing);
-          const radius=thickness*.26*(.90+.1*Math.cos(i*2.1+a));
-          this.pose.scale.set(radius,radius*.68,radius);
-          this.pose.updateMatrix();
-          this.cups.setMatrixAt(cup++,this.pose.matrix);
-        }
+      const mantle=smooth(-this.point.z,.014,.22)*smooth(this.point.y,.043,.165);
+      this.point.y+=(pulse*.006-.031-this.compress*.020)*mantle;
+      this.point.z-=mantle*.044;
+      this.point.x*=1+mantle*(pulse*.025+.10+this.compress*.039);
+      position.setXYZ(i,this.point.x,this.point.y,this.point.z);
+      normal.setXYZ(i,this.normal.x,this.normal.y,this.normal.z);
+    }
+    position.needsUpdate=normal.needsUpdate=true;
+    if(!this.cups.visible)return;
+    let index=0;
+    for(const arm of this.joints)for(let j=0;j<jointCount;j+=2){
+      const joint=arm[j];
+      this.rotation.copy(joint.turn).slerp(this.restRotation,.48*smooth(j,14,21));
+      for(const side of [-.5,.5]){
+        this.pose.position.copy(joint.rim).addScaledVector(joint.across,side).sub(joint.rest)
+          .applyQuaternion(this.rotation).add(joint.point);
+        this.normal.copy(joint.outward).applyQuaternion(this.rotation);
+        this.pose.quaternion.setFromUnitVectors(down,this.normal);
+        this.pose.scale.set(joint.radius,joint.radius,joint.radius);
+        this.pose.updateMatrix();
+        this.cups.setMatrixAt(index++,this.pose.matrix);
       }
     }
-    position.needsUpdate=normal.needsUpdate=color.needsUpdate=true;
-    if(this.cups.visible)this.cups.instanceMatrix.needsUpdate=true;
+    this.cups.instanceMatrix.needsUpdate=true;
   }
 
   private hide(time:number,eye:Point) {
@@ -258,7 +302,7 @@ export class ReefOctopus {
     const amount=Math.min(1,speed*dt/distance);
     p.x+=dx*amount;
     p.z+=dz*amount;
-    const angle=Math.atan2(-dx,-dz)-this.group.rotation.y;
+    const angle=Math.atan2(dx,dz)-this.group.rotation.y;
     this.group.rotation.y+=Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-dt*8));
     return false;
   }
@@ -277,6 +321,7 @@ export class ReefOctopus {
       this.trail=[bodyAt(p.x,p.z)];
     }
     if(this.state==='alert'&&time-this.since>.28)this.hide(time,eye);
+    const beforeX=p.x,beforeZ=p.z;
     if(this.state==='retreating'){
       const step=this.waypoint;
       const arrived=this.follow(dt,1.58);
@@ -296,14 +341,13 @@ export class ReefOctopus {
       if(distance<3.3)this.hide(time,eye);
       else if(this.follow(dt,.65))this.state='resting';
     }
-    const moving=this.state==='retreating'||this.state==='returning';
-    this.retreat+=((moving?1:this.state==='sheltered'?.52:0)-this.retreat)*(1-Math.exp(-dt*4.4));
-    this.camouflage.value+=((this.state==='sheltered'?1:this.state==='resting'?.14:.28)-this.camouflage.value)*(1-Math.exp(-dt*1.1));
-    const pulse=Math.sin(time*(moving?6.1:3.2));
-    this.lean+=(pulse*(moving?.09:.02)-this.lean)*(1-Math.exp(-dt*7));
-    p.y=floorAt(p.x,p.z)+.015+this.retreat*(.052+.033*pulse);
-    this.mantle.scale.set(1-.03*pulse,1+.052*pulse,1+.021*pulse);
-    this.mantle.rotation.x=this.lean;
+    const speed=dt>0?Math.hypot(p.x-beforeX,p.z-beforeZ)/dt:0;
+    this.velocity+=(speed-this.velocity)*(1-Math.exp(-dt*13));
+    this.gait+=this.velocity*dt*1.58;
+    const sheltered=this.state==='sheltered';
+    this.compress+=((sheltered?1:this.state==='retreating'?.62:this.state==='alert'?.34:0)-this.compress)*(1-Math.exp(-dt*3.6));
+    this.camouflage.value+=((sheltered?1:this.state==='resting'?.25:.42)-this.camouflage.value)*(1-Math.exp(-dt*1.4));
+    p.y=floorAt(p.x,p.z)+.007;
     this.cups.visible=distance<6;
     if(this.active)this.rebuild(time,dt);
   }
@@ -339,20 +383,23 @@ export function chromatophores(material: TT.MeshStandardMaterial,camouflage:{val
     float cells=pigmentField(skinUV*26.+vec2(cloud*2.4,.76));
     float grain=texture2D(uDetail,skinUV*3.4).z;
     float freckles=smoothstep(.52,.86,cells);
-    float lightFlesh=smoothstep(.22,.76,cloud+.18*(cells-.5));
-    vec3 flesh=mix(vec3(.65,.48,.43),vec3(1.21,1.15,1.03),lightFlesh);
-    flesh*=mix(1.,.72,freckles)*(.97+.06*grain);
-    vec3 sand=mix(vec3(.72,.81,.63),vec3(1.11,1.16,.91),lightFlesh);
+    float lightFlesh=smoothstep(.18,.79,cloud+.35*(cells-.5));
+    float basePigment=dot(diffuseColor.rgb,vec3(.30,.57,.13));
+    diffuseColor.rgb=mix(vec3(basePigment*1.13,basePigment*1.07,basePigment*.93),diffuseColor.rgb,.60);
+    vec3 flesh=mix(vec3(.64,.62,.62),vec3(1.38,1.37,1.21),lightFlesh);
+    flesh*=mix(1.,.71,freckles)*(.94+.13*grain);
+    vec3 sand=mix(vec3(.72,.84,.69),vec3(1.27,1.33,1.04),lightFlesh);
     diffuseColor.rgb*=mix(flesh,sand,uCamouflage*.92);
     `).replace('#include <roughnessmap_fragment>',`
     #include <roughnessmap_fragment>
-    roughnessFactor=clamp(roughnessFactor+.13*freckles-.09*lightFlesh,.55,.91);
+    roughnessFactor=clamp(roughnessFactor+.10*freckles-.054*lightFlesh,.67,.95);
     `).replace('#include <normal_fragment_maps>',`
     #include <normal_fragment_maps>
     vec3 skinDx=dFdx(-vViewPosition),skinDy=dFdy(-vViewPosition);
     vec3 px=cross(skinDy,normal),py=cross(normal,skinDx);
     float det=dot(skinDx,px);
-    float relief=(freckles*.51+cloud*.35+grain*.14)*.00052;
+    float pores=smoothstep(.60,.94,pigmentField(skinUV*125.));
+    float relief=(freckles*.30+cloud*.24+pores*.32+grain*.14)*.00073;
     normal=normalize(abs(det)*normal-sign(det)*(dFdx(relief)*px+dFdy(relief)*py));
     `);
   };

@@ -21,6 +21,7 @@ const textureReview=args.includes('--texture-review');
 const compact=args.includes('--compact');
 const sandOnly=args.includes('--sand-only');
 const snorkelFauna=args.includes('--snorkel-fauna');
+const octopusOnly=args.includes('--octopus');
 const shoreQA=args.includes('--shore-qa');
 const scallopTask=args.includes('--scallop-task');
 const shadows=args.includes('--shadows');
@@ -70,9 +71,9 @@ import {surfaceHeight as waveAt} from './surface-view';
     diameter=10;
   }else if(kind==='crab'||kind==='live-scallop'||kind==='octopus'){
     const group=kind==='octopus'?rr.octopus.group:rr.shallow.group.children[kind==='crab'?0:1];
-    subject=group.position.clone().add(new T.Vector3(0,kind==='octopus'?.24:.10,0));
+    subject=group.position.clone().add(new T.Vector3(0,kind==='octopus'?.11:.10,0));
     offset=new T.Vector3(side*(kind==='octopus'?1.05:.45),kind==='octopus'?.80:1.36,side*1.65);
-    diameter=kind==='octopus'?2.1:.75;
+    diameter=kind==='octopus'?1.15:.75;
   }else if(kind==='wreck'||kind==='wreck-hull'){
     const bounds=rr.wreck.geometry.boundingBox;
     subject=bounds.getCenter(new T.Vector3());
@@ -194,10 +195,10 @@ import {surfaceHeight as waveAt} from './surface-view';
   document.querySelector('#depth')!.textContent=(9-view.pos[1]).toFixed(1)+' m';
   return {clearance:meshClearance(view.pos),position:view.pos,fov:rr.camera.fov,triangles:renderer.triangles};
 };
-(window as any).__inspectSky=(yaw:number,time:number)=>{
+(window as any).__inspectSky=(yaw:number,time:number,pitch=.42)=>{
   paused=true;
   const rr=renderer as any;
-  view.pos=[.8,9.20,41.3];view.yaw=yaw;view.pitch=.42;
+  view.pos=[.8,9.20,41.3];view.yaw=yaw;view.pitch=pitch;
   document.querySelector<HTMLButtonElement>('#swim-guide')!.hidden=true;
   document.querySelector('#depth')!.textContent='0.0 m';
   renderer.advance(time,view);rr.render(view,time,false);
@@ -516,6 +517,21 @@ try{
       change+=Math.abs(before.data[p]-after.data[p]);
     }
     assert(change/(260*250)>.65,'sky pixels visibly drift over 45 seconds at a fixed camera');
+    await page.setViewportSize({width:1000,height:650});
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const angularDrift=.056*Math.sin(45*.011)+.012*Math.sin(45*.021);
+    const horizon=[];
+    for(const [name,yaw,time] of [['cloud-horizon',1.48,0],['cloud-horizon-aligned',1.48+angularDrift,45]]){
+      await page.evaluate(([yaw,time])=>window.__inspectSky(yaw,time,.14),[yaw,time]);
+      horizon.push(PNG.sync.read(await page.screenshot({path:resolve(evidence,name+'.png')})));
+    }
+    let difference=0;
+    for(let y=110;y<390;y++)for(let x=110;x<890;x++){
+      const index=(y*horizon[0].width+x)*4;
+      difference+=Math.abs(horizon[0].data[index]-horizon[1].data[index]);
+    }
+    assert(difference/(780*280)<.45,'compensating by one angle keeps the low and high clouds aligned');
+
     assert.deepEqual(errors,[]);
     console.log('Rendered moving clouds, panorama seam headings, waterline and submerged views');
   }else if(scallopTask){
@@ -659,7 +675,7 @@ try{
     console.log({overlaps,centers,samples:samples.length});
     process.exitCode=0;
   }else{
-  const names=wreckOnly?['wreck','wreck-hull']:reefTiling?['rock-east-top','rock-canyon-top','rock-shore-top','rock']:sandOnly?['sand']:snorkelFauna?['crab','live-scallop','octopus']:spread?['entry','route','east','west','shelf','distant']:
+  const names=octopusOnly?['octopus']:wreckOnly?['wreck','wreck-hull']:reefTiling?['rock-east-top','rock-canyon-top','rock-shore-top','rock']:sandOnly?['sand']:snorkelFauna?['crab','live-scallop','octopus']:spread?['entry','route','east','west','shelf','distant']:
     textureReview?['rock','sand','wreck-hull','kelp','branching-coral','star','abalone','urchin','tang','butterfly','turtle']:
     discoveries?['urchin','abalone','eel','bubbles']:
     materials?['star','coral','branching-coral','rock','sand','kelp']:
@@ -672,7 +688,7 @@ try{
     for(const view of spread?['play']:textureReview?['near']:['near','reverse','play']){
       const pose=await page.evaluate(([kind,view])=>window.__inspectArt(kind,view==='reverse'?-1:1,view!=='play'),[name,view]);
       assert(pose.clearance<.002,name+' '+view);
-      if(textureReview||sandOnly||snorkelFauna||reefTiling||wreckOnly)await page.screenshot({path:resolve(evidence,`${name}-${view}.png`)});
+      if(textureReview||sandOnly||snorkelFauna||reefTiling||wreckOnly||octopusOnly)await page.screenshot({path:resolve(evidence,`${name}-${view}.png`)});
       else await page.screenshot({path:resolve(evidence,`${name}-${view}.jpg`),type:'jpeg',quality:88});
       views.push({name,view,...pose});
     }

@@ -92,6 +92,9 @@ const attributions=Object.values(sources).map(source=>[
   source.license==='CC-BY-4.0'?'https://creativecommons.org/licenses/by/4.0/':'https://creativecommons.org/publicdomain/zero/1.0/',
   'Adapted for Blue Hour: game scale and orientation, geometry and material processing.',
 ].join('\n'));
+const octopus=JSON.parse(await readFile(resolve(here,'OCTOPUS_ASSET.json'),'utf8'));
+attributions.push(octopus.title+' — '+octopus.creator+'\n'+octopus.source+
+  '\nhttps://creativecommons.org/publicdomain/zero/1.0/\nAdapted for Blue Hour: continuous mesh, baked colors and animated arms.');
 const surfaces=JSON.parse(await readFile(resolve(here,'REEF_SURFACES.json'),'utf8'));
 for(const surface of surfaces)attributions.push(
   surface.asset+' — Poly Haven\n'+surface.url+'\nhttps://creativecommons.org/publicdomain/zero/1.0/\nAdapted for Blue Hour: game textures or sampled profiles.'

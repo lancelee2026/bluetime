@@ -32,18 +32,21 @@ export const atmosphere=`
 uniform sampler2D uSurfaceDetail,uDaylight;
 // The panorama azimuth aligns its photographed sun with the underwater light.
 const vec3 airSun=vec3(-.585058,.743008,-.325032);
+// Rotate the panorama as a sphere. A direction-dependent UV offset shears low clouds.
+vec3 movingSkyRay(vec3 ray){
+ float rotation=.056*sin(uOceanTime*.011)+.012*sin(uOceanTime*.021);
+ vec2 xz=mat2(cos(rotation),-sin(rotation),sin(rotation),cos(rotation))*ray.xz;
+ return vec3(xz.x,ray.y,xz.y);
+}
 vec3 daylight(vec3 ray){
- float azimuth=atan(ray.x,-ray.z+.0000001)/6.283185307;
- float elevation=asin(clamp(ray.y,0.,1.))/1.570796327;
- float awayFromSun=1.-smoothstep(.966,.998,dot(ray,airSun));
- float altitude=smoothstep(.028,.21,ray.y)*(1.-smoothstep(.92,1.,ray.y));
- float drift=(.038*sin(uOceanTime*.0064)+.007*sin(uOceanTime*.027))*awayFromSun*altitude;
+ vec3 skyRay=movingSkyRay(ray);
+ float azimuth=atan(skyRay.x,-skyRay.z+.0000001)/6.283185307;
+ float elevation=asin(clamp(skyRay.y,0.,1.))/1.570796327;
  float v=clamp(1.-elevation,.002,.998);
  // Repeat in the sampler, and use a second chart at atan's discontinuity.
- // Both lookups keep continuous mip derivatives in the chart used on screen.
- float alternate=atan(-ray.x,ray.z+.0000001)/6.283185307+.5;
- vec3 primarySky=texture2D(uDaylight,vec2(azimuth+.764508+drift,v)).rgb;
- vec3 acrossSeam=texture2D(uDaylight,vec2(alternate+.764508+drift,v)).rgb;
+ float alternate=atan(-skyRay.x,skyRay.z+.0000001)/6.283185307+.5;
+ vec3 primarySky=texture2D(uDaylight,vec2(azimuth+.764508,v)).rgb;
+ vec3 acrossSeam=texture2D(uDaylight,vec2(alternate+.764508,v)).rgb;
  return mix(primarySky,acrossSeam,smoothstep(.32,.42,abs(azimuth)));
 }
 
@@ -64,7 +67,7 @@ vec3 openSea(vec3 eye,vec3 ray){
  vec3 reflection=reflect(ray,normal);
  float fresnel=.037+.963*pow(1.-clamp(dot(-ray,normal),0.,1.),4.5);
  vec3 skylight=daylight(reflection);
- float gloss=pow(max(0.,dot(reflection,airSun)),88.)*.75;
+ float gloss=pow(max(0.,dot(movingSkyRay(reflection),airSun)),88.)*.75;
  float swellTop=smoothstep(.045,.080,waveHeight(p+.17*chop,uOceanTime));
  float ragged=texture2D(uWaterNoise,p*.78+vec2(.16,.33)+drift*.2).r;
  float lace=texture2D(uWaterNoise,p*1.95+chop*.26-drift*.8).r;

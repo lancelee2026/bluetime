@@ -60,6 +60,8 @@ export async function compactMeshes(directory){
       .map(([name,model])=>[name,pack(model)]))},
     'wildlife-assets.ts':{dolphinModel:packWildlife(dolphinModel),conchModel:packWildlife(conchModel)},
   };
+  const {octopusModel,octopusLandmarks,octopusArms}=await readModule(resolve(directory,'octopus-asset.ts'));
+  replacements['octopus-asset.ts']={octopusModel:pack(octopusModel),octopusLandmarks:pack(octopusLandmarks),octopusArms};
   replacements['scuba-recording.ts']=await readModule(resolve(directory,'scuba-recording.ts'));
   replacements['reef-profiles.ts']=await readModule(resolve(directory,'reef-profiles.ts'));
   const ranges=[];

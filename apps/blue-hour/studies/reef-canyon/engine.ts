@@ -125,10 +125,10 @@ export class CanyonRenderer{
   const crabMaterial=this.material(0xffffff,.61);
   this.shallow=new ShallowLife(this.underwaterScene,crab,crabMaterial,liveShell,bottomMat,this.material(0xb29471,.66),this.sediment);
   this.underwaterScene.add(this.sediment.mesh);
-  const octopusSkin=this.material(0xffffff,.77);
-  octopusSkin.vertexColors=true;
-  this.octopus=new ReefOctopus(this.underwaterScene,octopusSkin,this.material(0xb9937e,.78),this.material(0x1b100d,.39),
-    this.material(0x977246,.58));
+  const octopusSkin=this.material(0xffffff,.79);
+  const octopusRim=this.material(0xffffff,.73),octopusFeatures=this.material(0xffffff,.50);
+  octopusSkin.vertexColors=octopusRim.vertexColors=octopusFeatures.vertexColors=true;
+  this.octopus=new ReefOctopus(this.underwaterScene,octopusSkin,octopusRim,octopusFeatures);
   chromatophores(octopusSkin,this.octopus.camouflage);
   this.geometries.push(...this.octopus.geometries);
   this.geometries.push(crab,liveShell,this.sediment.mesh.geometry);
