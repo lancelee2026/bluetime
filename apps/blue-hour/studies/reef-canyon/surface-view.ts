@@ -92,7 +92,7 @@ vec3 openSea(vec3 eye,vec3 ray){
  float wakeBand=smoothstep(.05,.23,wakeAge)*(1.-smoothstep(.43,.93,wakeAge));
  float wake=exposure*wakeBand*smoothstep(.38+wakeAge*.14,.73,lace.b);
  float crest=exposure*crestBand*(.70+.30*lace.g);
- float foam=(.96*crest+.41*wake)*(1.-smoothstep(11.,33.,distance));
+ float foam=(.16*crest+.41*wake)*(1.-smoothstep(11.,33.,distance));
 
  vec3 body=mix(vec3(.012,.110,.160),vec3(.020,.211,.265),smoothstep(.23,.83,low.b));
  vec3 water=mix(body,skylight,mix(.14,.83,fresnel))+vec3(1.29,1.09,.79)*gloss;

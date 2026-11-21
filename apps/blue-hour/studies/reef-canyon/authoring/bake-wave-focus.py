@@ -1,5 +1,6 @@
 """Bake sunlight refracted by a periodic wind-wave surface into a small looping atlas."""
 from pathlib import Path
+import sys
 
 import numpy as np
 from PIL import Image
@@ -11,6 +12,8 @@ GUTTER = 3
 SIZE = TILE - 2 * GUTTER
 GRID = 600
 RECEIVER_DEPTH = 2.4
+FRAMES = 48
+COLUMNS = 8
 ETA = 1 / 1.333
 SUN = np.array([.45, -.86, .25])
 SUN /= np.linalg.norm(SUN)
@@ -63,12 +66,15 @@ def trace(x, z, phase):
 def main():
     coords = (np.arange(GRID) + .5) / GRID * DOMAIN
     x, z = np.meshgrid(coords, coords)
-    atlas = np.zeros((TILE * 4, TILE * 4), dtype=np.uint8)
-    for frame in range(16):
-        row, column = divmod(frame, 4)
-        pixels = np.pad(trace(x, z, frame / 16), GUTTER, mode="wrap")
+    atlas = np.zeros((TILE * (FRAMES // COLUMNS), TILE * COLUMNS), dtype=np.uint8)
+    frames = np.array([trace(x, z, frame / FRAMES) for frame in range(FRAMES)], dtype=np.float32)
+    # Filter around the periodic seam as well as between internal frames.
+    filtered = np.rint(frames * .72 + .14 * (np.roll(frames, -1, axis=0) + np.roll(frames, 1, axis=0))).astype(np.uint8)
+    for frame, field in enumerate(filtered):
+        row, column = divmod(frame, COLUMNS)
+        pixels = np.pad(field, GUTTER, mode="wrap")
         atlas[row*TILE:(row+1)*TILE, column*TILE:(column+1)*TILE] = pixels
-    output = Path(__file__).resolve().parents[1] / "material-textures" / "wave-focus.webp"
+    output = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / "material-textures" / "wave-focus.webp"
     Image.fromarray(atlas).save(output, "WEBP", quality=79, method=6)
     print(output, output.stat().st_size)
 

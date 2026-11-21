@@ -24,6 +24,8 @@ const sandOnly=args.includes('--sand-only');
 const snorkelFauna=args.includes('--snorkel-fauna');
 const octopusOnly=args.includes('--octopus');
 const shoreOptics=args.includes('--shore-optics');
+const crestLight=args.includes('--crest-light');
+const crestFoam=args.includes('--crest-foam');
 const crabClaws=args.includes('--crab-claws');
 const shoreQA=args.includes('--shore-qa');
 const scallopTask=args.includes('--scallop-task');
@@ -325,6 +327,27 @@ const poseFirstCrab=(defense:number,effort=0,time=.02)=>{
     for(let i=0;i<32;i++)support.push(set(i/96,.82,direction).supportMargin);
   set(0,0);
   return {rest,step,raised,minSupport:Math.min(...support)};
+};
+(window as any).__inspectCrestFoam=(time:number,yaw:number,pitch:number,enabled:boolean)=>{
+  const rr=renderer as any;
+  rr.foam.material.visible=enabled;
+  (window as any).__inspectSky(yaw,time,pitch);
+  return rr.foam.visible;
+};
+(window as any).__inspectCrestLight=(time:number,shift:number,layer:string)=>{
+  paused=true;
+  const rr=renderer as any,x=shallowSite.x+shift,z=shallowSite.z-14.25;
+  const eye=new T.Vector3(x,-.9,z),target=new T.Vector3(shallowSite.x+shift,4.35,shallowSite.z-9.4);
+  view.pos=eye.toArray();
+  const direction=target.sub(eye);
+  view.yaw=Math.atan2(direction.x,-direction.z);view.pitch=Math.atan2(direction.y,Math.hypot(direction.x,direction.z));
+  document.querySelector<HTMLButtonElement>('#swim-guide')!.hidden=true;
+  document.querySelector('#depth')!.textContent='9.9 m';
+  rr.camera.fov=57;rr.camera.updateProjectionMatrix();
+  rr.plankton.visible=false;
+  rr.sun.castShadow=layer!=='focus';
+  renderer.advance(time,view);
+  renderer.render(view,time,false);
 };
 (window as any).__inspectBedCrest=(offset:number)=>{
   paused=true;
@@ -778,6 +801,61 @@ try{
       'raised tips stay ahead of the mouth and point forward even when the shell pitches up');
     assert.deepEqual(errors,[]);
     console.log('Rendered the tucked and raised claw poses from the front, side and above');
+  }else if(crestFoam){
+    await page.setViewportSize({width:1000,height:600});
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    let addedPixels=0;
+    for(const [i,time,yaw,pitch] of [[0,4,1.48,-.17],[1,4.4,1.48,-.17],[2,4.8,1.48,-.17],[3,6.65,-.42,-.15]]){
+      assert(await page.evaluate(([t,y,p])=>window.__inspectCrestFoam(t,y,p,true),[time,yaw,pitch]));
+      const layer=await page.screenshot({path:resolve(evidence,'foam-'+i+'.png')});
+      await page.evaluate(([t,y,p])=>window.__inspectCrestFoam(t,y,p,false),[time,yaw,pitch]);
+      const film=await page.screenshot({path:resolve(evidence,'film-'+i+'.png')});
+      const a=PNG.sync.read(layer).data,b=PNG.sync.read(film).data;
+      let changed=0;
+      for(let j=0;j<a.length;j+=4)if(a[j]-b[j]>10&&a[j+1]-b[j+1]>10)changed++;
+      addedPixels+=changed;
+    }
+    assert(addedPixels>1000,'lit crest mesh is rendered above the surface film');
+    assert.deepEqual(errors,[]);
+    console.log('Rendered freeboard foam and the remaining surface film',addedPixels);
+  }else if(crestLight){
+    await page.setViewportSize({width:480,height:320});
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const report={};
+    for(const layer of ['scene','focus']){
+      const rows=[];
+      let previous;
+      let lastStep=[];
+      for(let i=0;i<=78;i++){
+        const time=3.5+i*.03125;
+        await page.evaluate(([time,layer])=>window.__inspectCrestLight(time,0,layer),[time,layer]);
+        const bytes=await page.screenshot();
+        const png=PNG.sync.read(bytes);
+        const pixels=[];
+        for(let y=145;y<282;y+=2)for(let x=94;x<393;x+=2){
+          const p=(y*png.width+x)*4;
+          pixels.push(.2126*png.data[p]+.7152*png.data[p+1]+.0722*png.data[p+2]);
+        }
+        if(previous){
+          const step=pixels.map((value,id)=>value-previous[id]);
+          const change=step.map(value=>Math.abs(value)).sort((a,b)=>a-b);
+          const jerk=lastStep.length?step.map((value,id)=>Math.abs(value-lastStep[id])).sort((a,b)=>a-b):[];
+          const bend=lastStep.length?step.reduce((sum,value,id)=>sum+(value-lastStep[id])**2,0)/step.length:0;
+          rows.push({time,p95:change[Math.floor(.95*change.length)],jerk:jerk[Math.floor(.95*jerk.length)]??0,bend});
+          lastStep=step;
+        }
+        if([0,22,53,76].includes(i))await writeFile(resolve(evidence,layer+'-'+i+'.png'),bytes);
+        previous=pixels;
+      }
+      report[layer]=rows;
+    }
+    for(const [i,shift] of [0,.20,.40,.60].entries()){
+      await page.evaluate(shift=>window.__inspectCrestLight(4,shift,'scene'),shift);
+      await page.screenshot({path:resolve(evidence,'glide-'+i+'.png')});
+    }
+    await writeFile(resolve(evidence,'crest-light.json'),JSON.stringify(report,null,2));
+    assert.deepEqual(errors,[]);
+    console.log('Captured continuous samples of the crest with and without dynamic shadows');
   }else if(shoreOptics){
     await page.setViewportSize({width:1000,height:650});
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));

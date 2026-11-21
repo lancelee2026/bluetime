@@ -21,6 +21,7 @@ import {bedTile, OceanTiles, sectorPlants, shallowSite, shoreEntry, type Habitat
 import {turtleArt,fishArt} from './assets';
 import {rigTurtleFlippers,turtleCycle,turtleRouteTime} from './turtle-swim';
 import { atmosphere, surfaceHeight, surfaceWaves } from './surface-view';
+import {crestFoam} from './surface-foam';
 declare const REEF_TEXTURE_ASSETS: Record<string,string>|undefined;
 declare const REEF_CROP_KELP_ATLAS: boolean|undefined;
 const textureAssets=typeof REEF_TEXTURE_ASSETS==='undefined'?{}:REEF_TEXTURE_ASSETS;
@@ -38,15 +39,15 @@ vec3 toEye=transformed-uEye;float dist=length(toEye);if(dist<1.1&&plantFlex>.1)t
 // A periodic atlas of refracted light projected through several wind-wave directions.
 const waveFocus=`
 float focusFrame(vec2 spatialUV,float frame){
-  vec2 tile=vec2(mod(frame,4.),floor(frame*.25));
-  return texture2D(uCaustic,(tile*128.+3.+fract(spatialUV)*122.)/512.).r;
+  vec2 tile=vec2(mod(frame,8.),floor(frame*.125));
+  return texture2D(uCaustic,(tile*128.+3.+fract(spatialUV)*122.)/vec2(1024.,768.)).r;
 }
 float sunlightFocus(vec2 footprint,float depth,float time){
   vec2 p=footprint*.10;
   p+=vec2(sin(footprint.y*.23+footprint.x*.12),cos(footprint.x*.21-footprint.y*.08))*.08;
-  float t=mod(time*(16./5.6),16.);
+  float t=mod(time*(48./7.1),48.);
   float a=floor(t);
-  float focus=mix(focusFrame(p,a),focusFrame(p,mod(a+1.,16.)),fract(t));
+  float focus=mix(focusFrame(p,a),focusFrame(p,mod(a+1.,48.)),fract(t));
   float footprintWidth=max(length(dFdx(p)),length(dFdy(p)));
   float visible=(1.-smoothstep(.017,.070,footprintWidth))*exp(-depth*.14);
   return (smoothstep(.37,.85,focus)*1.06-.029)*visible;
@@ -62,7 +63,7 @@ export class CanyonRenderer{
   if(this.turtle.visible)height=Math.max(height,this.turtle.position.y+this.turtleRadius);
   for(const fish of this.fish)if(fish.visible)height=Math.max(height,fish.position.y+this.clownRadius*fish.scale.x);
   return height;
- }private sky!:TT.Mesh;private meniscus!:TT.Mesh;private waterSurface!:TT.Mesh;private gravel={value:null as TT.Texture|null};
+ }private sky!:TT.Mesh;private readonly foam:ReturnType<typeof crestFoam>;private meniscus!:TT.Mesh;private waterSurface!:TT.Mesh;private gravel={value:null as TT.Texture|null};
  get loadedTiles(){return this.ocean.loaded;}
  get queuedTiles(){return this.ocean.queued;}private cliff:TT.MeshStandardMaterial;private sand:TT.MeshStandardMaterial;private turtle:TT.Mesh;private fish:TT.Mesh[]=[];private habitatLods=new Set<HabitatLod>();private floorCasters=new Set<TT.Mesh>();private plankton:TT.Points;
  private discoveries:ReefDiscoveries;
@@ -88,6 +89,10 @@ export class CanyonRenderer{
   this.gpu=new T.WebGLRenderer({canvas,context:context as WebGLRenderingContext,antialias:true,alpha:false});this.gpu.outputColorSpace=T.SRGBColorSpace;this.gpu.toneMapping=T.ACESFilmicToneMapping;this.gpu.toneMappingExposure=1.08;this.gpu.shadowMap.enabled=true;this.gpu.shadowMap.autoUpdate=false;this.gpu.shadowMap.type=T.PCFShadowMap;
   this.scene.add(new T.HemisphereLight(0xb3e5f2,0x697e75,1.70));this.sun.castShadow=true;this.sun.shadow.mapSize.set(1536,1536);Object.assign(this.sun.shadow.camera,{left:-18,right:18,top:18,bottom:-18,near:.5,far:100});this.sun.shadow.normalBias=.010;this.sun.shadow.bias=-.00010;this.scene.add(this.sun,this.sun.target,this.underwaterScene);this.textures.push(...Object.values(this.generated));
   this.makeSky();
+  this.foam=crestFoam(this.time,this.generated.detail);
+  this.scene.add(this.foam);
+  this.geometries.push(this.foam.geometry);
+  this.materials.push(this.foam.material);
   this.cliff=this.material(0xffffff,.92);this.sand=this.material(0xffffff,.95);
   const wreckMat=this.material(0xf2f1e0,.84);
   wreckMat.side=T.DoubleSide;
@@ -703,6 +708,7 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
   this.underwaterScene.visible=fromWave<.115;
   this.waterSurface.visible=this.underwaterScene.visible;
   this.meniscus.visible=Math.abs(fromWave)<.135;
+  this.foam.visible=fromWave>-.075;
   this.eye.value.copy(this.camera.position);
   if(this.underwaterScene.visible){
    const habitatDetail=this.quality===0?7.5:11;
