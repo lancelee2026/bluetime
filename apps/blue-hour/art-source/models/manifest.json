@@ -1,0 +1,35 @@
+[
+  {
+    "name": "turtle",
+    "sourceTriangles": 389392,
+    "triangles": 11839,
+    "vertices": 12413,
+    "error": 0.03807831555604935,
+    "sourceBytes": 11811036,
+    "sourceLicense": "CC0-1.0",
+    "canonicalLength": 3.2,
+    "orientation": 1
+  },
+  {
+    "name": "whale",
+    "sourceTriangles": 109991,
+    "triangles": 18000,
+    "vertices": 14183,
+    "error": 0.0016910285921767354,
+    "sourceBytes": 3705864,
+    "sourceLicense": "CC0-1.0",
+    "canonicalLength": 22,
+    "orientation": 1
+  },
+  {
+    "name": "fish",
+    "sourceTriangles": 258813,
+    "triangles": 11248,
+    "vertices": 11975,
+    "error": 0.03869055584073067,
+    "sourceBytes": 8022744,
+    "sourceLicense": "CC0-1.0",
+    "canonicalLength": 1.1,
+    "orientation": 1
+  }
+]

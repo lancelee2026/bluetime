@@ -1,0 +1,48 @@
+[
+  {
+    "asset": "rock_face_03",
+    "url": "https://polyhaven.com/a/rock_face_03",
+    "license": "CC0-1.0",
+    "files": {
+      "Diffuse": "657add9e8a8dffaeed19bdfc58078b59",
+      "Displacement": "e7629af66fe9420fe3e73b937f3eba40",
+      "Rough": "8895a8b199487fd6cfeed2fed1fb39b4"
+    }
+  },
+  {
+    "asset": "sand_03",
+    "url": "https://polyhaven.com/a/sand_03",
+    "license": "CC0-1.0",
+    "files": {
+      "Diffuse": "7732acef12dc23c8f7eda65f5cea0ab6",
+      "Displacement": "7d7fe51a218c302e6005282617d849e0",
+      "Rough": "7ee62cdf779c0fb37a5db58af5f3522e"
+    }
+  },
+  {
+    "asset": "weathered_peeling_timber",
+    "url": "https://polyhaven.com/a/weathered_peeling_timber",
+    "license": "CC0-1.0",
+    "files": {
+      "Diffuse": "3899dc2c26186c492abe8cbf184d80e2",
+      "Displacement": "dbdd232729e6e166ed7fd4fd0f3a3066",
+      "Rough": "51f546812b53bf85ad1a03fda20a47ad"
+    }
+  },
+  {
+    "asset": "namaqualand_boulder_02",
+    "url": "https://polyhaven.com/a/namaqualand_boulder_02",
+    "license": "CC0-1.0",
+    "files": {
+      "mesh": "aa8f2212633a07a7e9a805e90977f4fd"
+    }
+  },
+  {
+    "asset": "rock_07",
+    "url": "https://polyhaven.com/a/rock_07",
+    "license": "CC0-1.0",
+    "files": {
+      "mesh": "817b2cfd1626cb06f18a825f87f58ec3"
+    }
+  }
+]

@@ -1,0 +1,80 @@
+[
+  {
+    "name": "herring",
+    "sourceFaces": 535740,
+    "triangles": 1016,
+    "vertices": 764
+  },
+  {
+    "name": "tang",
+    "sourceFaces": 20844,
+    "triangles": 5599,
+    "vertices": 2968
+  },
+  {
+    "name": "butterfly",
+    "sourceFaces": 3688,
+    "triangles": 3688,
+    "vertices": 2077
+  },
+  {
+    "name": "urchin",
+    "sourceFaces": 212540,
+    "triangles": 10500,
+    "vertices": 10601
+  },
+  {
+    "name": "abalone",
+    "sourceFaces": 714210,
+    "triangles": 8188,
+    "vertices": 6756
+  },
+  {
+    "name": "star",
+    "sourceFaces": 434582,
+    "triangles": 8156,
+    "vertices": 8826
+  },
+  {
+    "name": "branching",
+    "sourceFaces": 885054,
+    "triangles": 10499,
+    "vertices": 11554
+  },
+  {
+    "name": "branchingFar",
+    "sourceFaces": 885054,
+    "triangles": 3671,
+    "vertices": 5652
+  },
+  {
+    "name": "massive",
+    "sourceFaces": 842724,
+    "triangles": 8200,
+    "vertices": 5206
+  },
+  {
+    "name": "massiveFar",
+    "sourceFaces": 842724,
+    "triangles": 1450,
+    "vertices": 1225
+  },
+  {
+    "name": "scallop",
+    "sourceFaces": 200000,
+    "triangles": 2900,
+    "vertices": 1802
+  },
+  {
+    "name": "cucumber",
+    "sourceFaces": 804654,
+    "triangles": 6500,
+    "vertices": 4579
+  },
+  {
+    "name": "wreck",
+    "sourceFaces": 136426,
+    "triangles": 15371,
+    "vertices": 16131
+  }
+]

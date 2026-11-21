@@ -1,0 +1,61 @@
+{
+  "title": "Under water sounds while scuba diving",
+  "creator": "timsc",
+  "source": "https://freesound.org/people/timsc/sounds/274491/",
+  "license": "CC0-1.0",
+  "download": "https://cdn.freesound.org/previews/274/274491_266678-hq.mp3",
+  "download_sha256": "fac0c26fe3c7ded27bd063c45f88d958ed94b58d3f93239c73fd89ed7419f56b",
+  "excerpts_seconds": [
+    [
+      0.86,
+      4.48
+    ],
+    [
+      6.42,
+      10.48
+    ],
+    [
+      15.21,
+      19.38
+    ],
+    [
+      22.75,
+      26.78
+    ],
+    [
+      32.71,
+      36.64
+    ],
+    [
+      36.86,
+      41.13
+    ],
+    [
+      51.78,
+      55.96
+    ],
+    [
+      79.84,
+      84.04
+    ]
+  ],
+  "ambience_seconds": [
+    [
+      4.06,
+      6.4
+    ],
+    [
+      56.3,
+      58.55
+    ],
+    [
+      77.1,
+      79.79
+    ],
+    [
+      93.0,
+      95.55
+    ]
+  ],
+  "processing": "Mono 16 kHz original speed, 200 ms fade-in, 1.22 s cosine-squared fade-out, adjusted levels, logarithmic 8-bit encoding. Recorded background is low-pass filtered and crossfaded."
+}

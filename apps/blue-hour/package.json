@@ -1,0 +1,17 @@
+{
+  "name": "blue-hour",
+  "version": "0.1.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "cd ../.. && npm run factory:build -- blue-hour",
+    "check": "cd ../.. && npm run factory:run -- blue-hour",
+    "dev": "node tools/serve.mjs"
+  },
+  "dependencies": {
+    "three": "0.160.1"
+  },
+  "devDependencies": {
+    "@types/three": "0.160.0"
+  }
+}

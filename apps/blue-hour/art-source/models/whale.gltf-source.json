@@ -1,0 +1,165 @@
+{
+  "asset": {
+    "generator": "Khronos glTF Blender I/O v5.2.39",
+    "version": "2.0"
+  },
+  "scene": 0,
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "extras": {
+        "license": "CC0-1.0",
+        "source": "grab3d.com",
+        "dimensions_m": "8.466 x 13.999 x 3.975",
+        "triangles": 109991,
+        "variant": "light",
+        "generator": "Created by grab3d",
+        "created": "2026-09-28"
+      },
+      "mesh": 0,
+      "name": "humpback-whale"
+    }
+  ],
+  "materials": [
+    {
+      "doubleSided": true,
+      "name": "Material_0",
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 1
+        }
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "humpback-whale",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0,
+            "NORMAL": 1,
+            "TEXCOORD_0": 2
+          },
+          "indices": 3,
+          "material": 0
+        }
+      ]
+    }
+  ],
+  "textures": [
+    {
+      "sampler": 0,
+      "source": 0
+    },
+    {
+      "sampler": 0,
+      "source": 1
+    }
+  ],
+  "images": [
+    {
+      "bufferView": 4,
+      "mimeType": "image/jpeg",
+      "name": "Image_0"
+    },
+    {
+      "bufferView": 5,
+      "mimeType": "image/jpeg",
+      "name": "Image_1"
+    }
+  ],
+  "accessors": [
+    {
+      "bufferView": 0,
+      "componentType": 5126,
+      "count": 65584,
+      "max": [
+        4.233267307281494,
+        3.9754772186279297,
+        7.0001397132873535
+      ],
+      "min": [
+        -4.233099460601807,
+        0.0005063499556854367,
+        -6.999594688415527
+      ],
+      "type": "VEC3"
+    },
+    {
+      "bufferView": 1,
+      "componentType": 5126,
+      "count": 65584,
+      "type": "VEC3"
+    },
+    {
+      "bufferView": 2,
+      "componentType": 5126,
+      "count": 65584,
+      "type": "VEC2"
+    },
+    {
+      "bufferView": 3,
+      "componentType": 5125,
+      "count": 329973,
+      "type": "SCALAR"
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteLength": 787008,
+      "byteOffset": 0,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteLength": 787008,
+      "byteOffset": 787008,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteLength": 524672,
+      "byteOffset": 1574016,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteLength": 1319892,
+      "byteOffset": 2098688,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteLength": 253690,
+      "byteOffset": 3418580
+    },
+    {
+      "buffer": 0,
+      "byteLength": 31842,
+      "byteOffset": 3672272
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987
+    }
+  ],
+  "buffers": [
+    {
+      "byteLength": 3704116
+    }
+  ]
+}

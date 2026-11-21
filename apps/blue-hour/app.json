@@ -1,0 +1,84 @@
+{
+  "slug": "blue-hour",
+  "title": "蓝时潜水",
+  "version": "0.1.1",
+  "listing": {
+    "description": "潜入海底，拍下相遇",
+    "icon": "listing/icon.png",
+    "iconSource": "原创程序化绘制，tools/make-icon.py；不含外部素材"
+  },
+  "template": "mobile-tool-v1 / textured-webgl1",
+  "components": [
+    "xhs/post-note"
+  ],
+  "social": {
+    "postNote": true,
+    "expectedMediaCount": 1
+  },
+  "qa": {
+    "minimumStageHeight": 400,
+    "simulateMissingStorageAndAudio": true,
+    "viewports": [
+      {
+        "name": "iphone-390",
+        "width": 390,
+        "height": 844
+      },
+      {
+        "name": "android-360",
+        "width": 360,
+        "height": 640
+      },
+      {
+        "name": "large-430",
+        "width": 430,
+        "height": 932
+      }
+    ]
+  },
+  "provenance": {
+    "assets": [
+      {
+        "path": "src/art/{fish,turtle,whale}.ts + public/assets/textures/{fish,turtle,whale}.jpg",
+        "source": "Grab3D 小丑鱼、海龟、座头鲸模型；原始 GLB、纹理与授权快照保存在 art-source/",
+        "license": "CC0-1.0"
+      },
+      {
+        "path": "public/assets/textures/gravel.jpg",
+        "source": "Poly Haven coral_gravel",
+        "license": "CC0-1.0"
+      },
+      {
+        "path": "public/assets/textures/reef-limestone.jpg",
+        "source": "内置 imagegen 生成原创石灰岩表面纹理",
+        "license": "生成素材，见 docs/ART_ASSETS.md"
+      },
+      {
+        "path": "src/world.ts + public/assets/textures/caustics.png",
+        "source": "原创程序化环境几何与离线折射光子密度纹理",
+        "license": "项目自有"
+      },
+      {
+        "path": "src/audio.ts + listing/icon.png",
+        "source": "原创声音合成与图标",
+        "license": "项目自有"
+      },
+      {
+        "path": "src/art/reef.ts + public/assets/textures/reef-scan*.jpg",
+        "source": "Poly Haven coast_land_rocks_02 摄影扫描礁岩；原始记录见 art-source/reef-scan/",
+        "license": "CC0-1.0"
+      },
+      {
+        "path": "src/art/acropora.ts,brain.ts + public/assets/textures/acropora*.jpg,brain*.jpg",
+        "source": "Smithsonian NMNH 珊瑚标本扫描；移除支架/纸签并为游戏艺术改色，见 docs/ART_ASSETS.md",
+        "license": "CC0-1.0"
+      },
+      {
+        "path": "studies/reef-canyon/cold-smoke-materials.ts + engine.ts",
+        "source": "Cold Smoke by Huisky，提交d659e6b5fef32733ec35afae65737e10ee8f0f21；程序纹理/岩层、软阴影过滤与世界空间微粒算法适配；完整许可保存在切片third-party及构建JS头部",
+        "license": "MIT"
+      }
+    ],
+    "reference": "完整游戏src/中的Cold Smoke与射击HTML仅作体验研究；独立studies/reef-canyon切片已适配Cold Smoke程序材质代码，见该目录REPORT.md及MIT许可。"
+  }
+}

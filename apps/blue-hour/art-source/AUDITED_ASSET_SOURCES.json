@@ -1,0 +1,90 @@
+{
+  "star": {
+    "title": "Sand Sea Star (Astropecten scoparius)",
+    "creator": "ffish.asia / floraZia.com",
+    "license": "CC0-1.0",
+    "source": "https://sketchfab.com/3d-models/cc0-sand-sea-star-astropecten-scoparius-0a9e1faf6a024323991cdcd3f04ed1c6",
+    "download": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-122/0a9e1faf6a024323991cdcd3f04ed1c6.glb",
+    "sha256": "06cab46bd3c844fad5c23bfcdbdee3a0a2182ef37962d38b82e8f2c7706fe671"
+  },
+  "scallop": {
+    "title": "Sea Scallop Shell",
+    "creator": "Tyler Jackson",
+    "license": "CC-BY-4.0",
+    "source": "https://sketchfab.com/3d-models/sea-scallop-shell-26563b2166ce49d6a80b77d02983357d",
+    "download": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-020/26563b2166ce49d6a80b77d02983357d.glb",
+    "sha256": "a2c5913c95af94fdd44ae9e95efb4a2b3b2a6cf950a40c66b4849d36ebc871a2"
+  },
+  "cucumber": {
+    "title": "Japanese Spiky Sea Cucumber (Apostichopus japonicus)",
+    "creator": "ffish.asia / floraZia.com",
+    "license": "CC0-1.0",
+    "source": "https://sketchfab.com/3d-models/cc0-japanese-spiky-sea-cucumber-6f011a5c78cf4a1296d537156bd2769b",
+    "download": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-113/6f011a5c78cf4a1296d537156bd2769b.glb",
+    "sha256": "0a9dcca8bd4dd6bb67214303c93f3f8fd02343dc64951144cde7ed43535a1b1f"
+  },
+  "herring": {
+    "title": "Pacific Herring (Clupea pallasii)",
+    "creator": "ffish.asia / floraZia.com",
+    "license": "CC0-1.0",
+    "source": "https://sketchfab.com/3d-models/cc0-pacific-herring-clupea-pallasii-e36819a39e5841f5971a01e1af6bf399",
+    "download": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-125/e36819a39e5841f5971a01e1af6bf399.glb",
+    "sha256": "72d5bcdf8d6a32c972237ebaf7ba9e591702b7ffb2c854ac22258cff26f188a8"
+  },
+  "butterfly": {
+    "title": "Copperband Butterflyfish",
+    "creator": "Dsanchez13",
+    "license": "CC-BY-4.0",
+    "source": "https://sketchfab.com/3d-models/copperband-butterflyfish-f96d04dc6ccb4fe4861622ea24fae361",
+    "download": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-056/f96d04dc6ccb4fe4861622ea24fae361.glb",
+    "sha256": "9af639e9c8c4717af7890cb3f8234c788d0c9e2a0e9f514d443d6bcb63a1247b"
+  },
+  "tang": {
+    "title": "Palette surgeonfish (Paracanthurus hepatus)",
+    "creator": "World Fish by CodePawl, fish-kit method by @nachat_dayo",
+    "license": "CC0-1.0",
+    "source": "https://huggingface.co/datasets/codepawl/world-fish-glb",
+    "download": "https://huggingface.co/datasets/codepawl/world-fish-glb/resolve/main/engine/paracanthurus_hepatus/paracanthurus_hepatus.glb",
+    "sha256": "e042514eb3c5e3ed585209086da53616bb3a6a9bb5da7438c84385480201981a"
+  },
+  "urchin": {
+    "title": "Slate-pencil urchin (Heterocentrotus mamillatus)",
+    "creator": "Emily Hauf, Paleontological Research Institution",
+    "license": "CC0-1.0",
+    "source": "https://sketchfab.com/3d-models/echinoid-heterocentrotus-mamillatus-pri-32114c05e2674863acedd311c7dee0ab",
+    "download": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-158/32114c05e2674863acedd311c7dee0ab.glb",
+    "sha256": "47b130b6c24520dfaca200e087ff2b1bccf6080c8e9caee2c1e3c509820518ad"
+  },
+  "abalone": {
+    "title": "Ezo abalone (Haliotis discus hannai)",
+    "creator": "ffish.asia / floraZia.com",
+    "license": "CC0-1.0",
+    "source": "https://sketchfab.com/3d-models/cc0-ezo-abalone-haliotis-discus-hannai-bcce7ada033849f8a971626e75189cd3",
+    "download": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-130/bcce7ada033849f8a971626e75189cd3.glb",
+    "sha256": "05e8489362a40bb3850ef8b4e0be838a73ad3fd3cbd0b979e6455a9a2d6dfa5e"
+  },
+  "branching": {
+    "title": "Pocillopora verrucosa fresh sample",
+    "creator": "TheRLab",
+    "license": "CC-BY-4.0",
+    "source": "https://sketchfab.com/3d-models/pocillopora-verrucosa-fresh-sample-2c193de29f7f4f88baf4d9075c07403f",
+    "download": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-020/2c193de29f7f4f88baf4d9075c07403f.glb",
+    "sha256": "5d56ca928e9f033d2f42175eac45c7f6690b53e98b379e1a915ceb91445ffc56"
+  },
+  "massive": {
+    "title": "Porites lutea fresh sample",
+    "creator": "TheRLab",
+    "license": "CC-BY-4.0",
+    "source": "https://sketchfab.com/3d-models/porites-lutea-fresh-sample-c68ad1a0a150487db1207627fc2deceb",
+    "download": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-082/c68ad1a0a150487db1207627fc2deceb.glb",
+    "sha256": "9c185cfc8f8ecf1ad9fde5fa1b66bfdb18b765d589574661b38f5c1497f3872d"
+  },
+  "wreck": {
+    "title": "Point Reyes Shipwreck - Marin County",
+    "creator": "David Antalek",
+    "license": "CC-BY-4.0",
+    "source": "https://sketchfab.com/3d-models/point-reyes-shipwreck-marin-county-b93140adf486475db064eab7da4a675a",
+    "download": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-028/b93140adf486475db064eab7da4a675a.glb",
+    "sha256": "f8126d7f0b7df7612af2b02f8f39dd74ffb7993aa9bfc8aed381997880d2c972"
+  }
+}

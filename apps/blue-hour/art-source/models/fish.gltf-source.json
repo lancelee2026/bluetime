@@ -1,0 +1,165 @@
+{
+  "asset": {
+    "generator": "Khronos glTF Blender I/O v5.2.39",
+    "version": "2.0"
+  },
+  "scene": 0,
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "extras": {
+        "license": "CC0-1.0",
+        "source": "grab3d.com",
+        "dimensions_m": "0.065 x 0.110 x 0.063",
+        "triangles": 258813,
+        "variant": "light",
+        "generator": "Created by grab3d",
+        "created": "2026-10-29"
+      },
+      "mesh": 0,
+      "name": "clownfish"
+    }
+  ],
+  "materials": [
+    {
+      "doubleSided": true,
+      "name": "Material_0",
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 1
+        }
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "clownfish",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0,
+            "NORMAL": 1,
+            "TEXCOORD_0": 2
+          },
+          "indices": 3,
+          "material": 0
+        }
+      ]
+    }
+  ],
+  "textures": [
+    {
+      "sampler": 0,
+      "source": 0
+    },
+    {
+      "sampler": 0,
+      "source": 1
+    }
+  ],
+  "images": [
+    {
+      "bufferView": 4,
+      "mimeType": "image/jpeg",
+      "name": "Image_0"
+    },
+    {
+      "bufferView": 5,
+      "mimeType": "image/jpeg",
+      "name": "Image_1"
+    }
+  ],
+  "accessors": [
+    {
+      "bufferView": 0,
+      "componentType": 5126,
+      "count": 148146,
+      "max": [
+        0.032683342695236206,
+        0.06346878409385681,
+        0.054997075349092484
+      ],
+      "min": [
+        -0.032685574144124985,
+        0.000003547741243892233,
+        -0.054997824132442474
+      ],
+      "type": "VEC3"
+    },
+    {
+      "bufferView": 1,
+      "componentType": 5126,
+      "count": 148146,
+      "type": "VEC3"
+    },
+    {
+      "bufferView": 2,
+      "componentType": 5126,
+      "count": 148146,
+      "type": "VEC2"
+    },
+    {
+      "bufferView": 3,
+      "componentType": 5125,
+      "count": 776439,
+      "type": "SCALAR"
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteLength": 1777752,
+      "byteOffset": 0,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteLength": 1777752,
+      "byteOffset": 1777752,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteLength": 1185168,
+      "byteOffset": 3555504,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteLength": 3105756,
+      "byteOffset": 4740672,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteLength": 150331,
+      "byteOffset": 7846428
+    },
+    {
+      "buffer": 0,
+      "byteLength": 24226,
+      "byteOffset": 7996760
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987
+    }
+  ],
+  "buffers": [
+    {
+      "byteLength": 8020988
+    }
+  ]
+}

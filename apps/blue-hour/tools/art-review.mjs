@@ -1,0 +1,13 @@
+// Isolated screenshot fixtures: preset route positions, not claimed as earned gameplay results.
+import {chromium} from 'playwright';
+import {resolve} from 'node:path';
+import {mkdir} from 'node:fs/promises';
+import {browserLaunchOptions,serveDirectory,buildRoot,appRoot} from '../../../scripts/lib/factory.mjs';
+const server=await serveDirectory(buildRoot('blue-hour')),browser=await chromium.launch(await browserLaunchOptions());
+const root=resolve(appRoot('blue-hour'),'visual-regression/current');await mkdir(root,{recursive:true});
+try{for(const item of [{name:'shallow',position:[0,-1,-10],yaw:-.16,pitch:-.24,time:10,archPassed:false,whaleSeen:false},{name:'arch',position:[0,-2,-44],yaw:0,pitch:-.05,time:25,archPassed:false,whaleSeen:false},{name:'turtle',position:[-3,-2.5,-73],yaw:.39,pitch:-.18,time:30,archPassed:true,whaleSeen:false},{name:'whale',position:[0,-4.2,-122],yaw:0,pitch:.23,time:70,archPassed:true,whaleSeen:true},{name:'turtle-mobile',position:[-3,-2.5,-73],yaw:.39,pitch:-.18,time:30,archPassed:true,whaleSeen:false,mobile:true}]){
+ const context=await browser.newContext({viewport:item.mobile?{width:390,height:844}:{width:1280,height:800},deviceScaleFactor:1});
+ await context.addInitScript(data=>localStorage.setItem('blue-hour.v1',JSON.stringify({version:1,position:data.position,yaw:data.yaw,pitch:data.pitch,time:data.time,distance:130,furthest:133,archPassed:data.archPassed,whaleSeen:data.whaleSeen,completed:false,photos:[],discoveries:[],muted:true,motion:false,simple:false})),item);
+ const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(server.url);await page.locator('#resume').waitFor({state:'visible'});await page.locator('#resume').click();await page.waitForFunction(()=>document.body.dataset.position);await page.waitForTimeout(600);if(errors.length)throw Error(errors.join('\n'));console.log(item.name,await page.evaluate(()=>({drawCalls:document.body.dataset.drawCalls,triangles:document.body.dataset.triangles,shadowDrawCalls:document.body.dataset.shadowCalls,shadowTriangles:document.body.dataset.shadowTriangles,pixels:document.querySelector('#ocean').width*document.querySelector('#ocean').height})));await page.screenshot({path:resolve(root,item.name+'-art-fixture.png')});await page.locator('#shutter').click();await page.locator('#album').click();await page.screenshot({path:resolve(root,item.name+'-photo-fixture.png')});await context.close();
+}}finally{await browser.close();await server.close();}
+console.log('✓ Art fixtures saved (preset positions; desktop browser, not device approval).');

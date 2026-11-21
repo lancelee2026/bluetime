@@ -1,0 +1,29 @@
+{
+  "name": "xhs-vibe-factory",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test:listing": "node --test scripts/lib/listing.test.mjs",
+    "factory:listing": "node scripts/factory-listing.mjs",
+    "factory:build": "node scripts/factory-build.mjs",
+    "factory:audit:offline": "node scripts/factory-audit-offline.mjs",
+    "factory:qa": "node scripts/factory-qa.mjs",
+    "factory:screenshot": "node scripts/factory-screenshot.mjs",
+    "factory:package": "node scripts/factory-package.mjs",
+    "factory:run": "node scripts/factory-run.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "pixelmatch": "^7.2.0",
+    "playwright": "^1.62.1",
+    "pngjs": "^7.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.2.2",
+    "yaml": "^2.9.0"
+  },
+  "dependencies": {
+    "three": "0.185.1"
+  }
+}

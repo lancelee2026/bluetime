@@ -1,0 +1,407 @@
+import assert from 'node:assert/strict';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import { chromium } from 'playwright';
+import { PNG } from 'pngjs';
+import { browserLaunchOptions } from '../../../../scripts/lib/factory.mjs';
+import { compactMeshes } from './authoring/pack-preview-meshes.mjs';
+
+const here=dirname(fileURLToPath(import.meta.url));
+const args=process.argv.slice(2);
+const spread=args.includes('--habitats');
+const discoveries=args.includes('--discoveries');
+const materials=args.includes('--materials');
+const benthic=args.includes('--benthic');
+const swimmers=args.includes('--swimmers');
+const additions=args.includes('--additions');
+const anemones=args.includes('--anemones');
+const textureReview=args.includes('--texture-review');
+const compact=args.includes('--compact');
+const baseline=args.includes('--baseline');
+const origin=new URL(process.env.REEF_URL||'http://127.0.0.1:8772/');
+const evidence=resolve(args.find(arg=>!arg.startsWith('--'))||resolve(here,spread?'evidence/habitats':discoveries?'evidence/discoveries':materials?'evidence/materials':benthic?'evidence/benthic':swimmers?'evidence/swimmers':additions?'evidence/additions':anemones?'evidence/anemones':'evidence/art'));
+await mkdir(evidence,{recursive:true});
+const source=await readFile(resolve(here,'main.ts'),'utf8');
+const inspection=`
+import * as T from 'three';
+import {rockField,rockSpecs} from './landscape';
+import {sectorPlants} from './open-water';
+import {firstEelBed} from './reef-discoveries';
+import {jellySites} from './moon-jellies';
+(window as any).__inspectArt=(kind:string, side:number, close:boolean)=>{
+  paused=true;t=3.2;
+  view.pos=[1.5,-12.3,17];view.yaw=0;view.pitch=0;
+  const habitats:Record<string,number[]>={entry:[1.5,17,-.04],route:[0,-27,-.10],east:[24,-39,-.50],
+    west:[-38,-27,.31],shelf:[33,-91,-.2],distant:[56,-118,.21]};
+  if(habitats[kind]){
+    const [x,z,yaw]=habitats[kind];
+    view.pos=[x,floorAt(x,z)+2.65,z];view.yaw=yaw;view.pitch=-.075;
+    for(let i=0;i<25;i++)renderer.advance(t,view);
+    collide(view.pos);
+    const camera=(renderer as any).camera;
+    camera.fov=62;camera.updateProjectionMatrix();renderer.render(view,t);
+    document.querySelector('#depth')!.textContent=(9-view.pos[1]).toFixed(1)+' m';
+    return {clearance:meshClearance(view.pos),position:view.pos,fov:62,triangles:renderer.triangles,
+      calls:renderer.drawCalls,schools:renderer.lifeCounts.schools};
+  }
+  renderer.advance(t,view);
+  const rr=renderer as any, life=rr.life;
+  let subject,offset,diameter;
+  const floorSubjects:Record<string,number[]>={star:[1,11,.05,.73],conch:[3,10,.09,.22],
+    scallop:[-.15,6.7,.07,.52],cucumber:[3.7,4.5,.16,.87]};
+  const animals:Record<string,any>={turtle:rr.turtle,dolphin:life.dolphin[0],clown:rr.fish[1],
+    tang:life.reefFish[0],butterfly:life.reefFish[1]};
+  if(kind==='wreck'||kind==='wreck-hull'){
+    const bounds=rr.wreck.geometry.boundingBox;
+    subject=bounds.getCenter(new T.Vector3());
+    if(kind==='wreck-hull'){
+      subject.y=bounds.min.y+.93;
+      offset=new T.Vector3(side*5.3,1.2,side*2.88);
+      diameter=3.4;
+    }else{
+      offset=new T.Vector3(side*8.4,side>0?2.9:4.8,side*11.2);
+      diameter=13.4;
+    }
+  }else if(kind.startsWith('anemone')){
+    const rock=kind==='anemone'?0:kind==='anemone-olive'?2:4;
+    const site=rr.anemones.specimens.find((site:any)=>site.rock===rock);
+    subject=site.mesh.position.clone().addScaledVector(site.normal,.155);
+    const across=new T.Vector3().crossVectors(new T.Vector3(0,1,0),site.normal).normalize();
+    offset=site.normal.clone().multiplyScalar(1.43).addScaledVector(across,side*.42)
+      .add(new T.Vector3(0,side>0?.34:.06,0));
+    diameter=.72;
+  }else if(kind==='jelly'||kind==='jelly-flock'){
+    const jelly=rr.jellies.specimens[0].group;
+    subject=jelly.position.clone();
+    if(kind==='jelly-flock'){
+      offset=new T.Vector3(side*3.0,-1.4,7.3);
+      diameter=6.5;
+    }else{
+      offset=side===1?new T.Vector3(.38,.38,1.55):new T.Vector3(-.47,-.47,-1.3);
+      diameter=.62;
+    }
+  }else if(kind==='urchin'||kind==='abalone'){
+    const attached=rr.discoveries.attached.filter((item:any)=>item.kind===kind);
+    const specimen=attached[1];
+    subject=specimen.mesh.position.clone().addScaledVector(specimen.normal,.084);
+    const across=new T.Vector3().crossVectors(new T.Vector3(0,1,0),specimen.normal).normalize();
+    offset=specimen.normal.clone().multiplyScalar(1.65).addScaledVector(across,side*.72)
+      .add(new T.Vector3(0,side>0?.42:.05,0));
+    diameter=.30;
+  }else if(kind==='eel'){
+    const eel=rr.discoveries.beds.get('-1:0')[0];
+    subject=new T.Vector3(eel.x,eel.y+.35,eel.z);
+    offset=new T.Vector3(side*1.38,1.13,-2.70);
+    diameter=close?.53:4;
+  }else if(kind==='bubbles'){
+    const geometry=rr.bubbles.mesh.geometry,anchors=geometry.attributes.bubbleAnchor;
+    const seeds=geometry.attributes.position;
+    const i=Array.from({length:seeds.count},(_,k)=>k).find(k=>seeds.getZ(k)>.70)!;
+    const phase=anchors.getZ(i), period=4.6+2.6*phase, age=.46;
+    const pulse=age*.68+seeds.getY(i)*.22;
+    t=((pulse+1-phase)%1)*period;
+    subject=new T.Vector3(anchors.getX(i)+(seeds.getX(i)-.5)*2.5+age*1.18,
+      8.96-Math.sin(age*Math.PI)*(1.04+2.4*seeds.getZ(i)),
+      anchors.getY(i)+(seeds.getZ(i)-.5)*2.8-age*.69);
+    offset=new T.Vector3(side*.48,-.92,1.75);
+    diameter=2.1;
+  }else if(floorSubjects[kind]){
+    const [x,z,h,size]=floorSubjects[kind];
+    subject=new T.Vector3(x,floorAt(x,z)+h,z);
+    offset=new T.Vector3(side*.58,side===1?1.45:1.1,side*1.01);
+    diameter=size;
+  }else if(animals[kind]){
+    const mesh=animals[kind];
+    subject=mesh.position.clone();
+    diameter=mesh.geometry.boundingSphere.radius*2*mesh.scale.x;
+    offset=new T.Vector3(side*Math.sin(mesh.rotation.y),.18,side*Math.cos(mesh.rotation.y))
+      .multiplyScalar(Math.max(2,diameter*1.30));
+  }else if(kind==='school'){
+    const transform=new T.Matrix4();
+    life.silvers.getMatrixAt(5,transform);
+    subject=new T.Vector3().setFromMatrixPosition(transform);
+    offset=new T.Vector3(side*1.0,.45,side*1.75);
+    diameter=close?.47:5;
+  }else if(kind==='coral'||kind==='branching-coral'){
+    const species=kind==='coral'?'grooved':'branching';
+    const p=[...sectorPlants(0,0),...sectorPlants(-1,0),...sectorPlants(0,-1)]
+      .find(p=>p.kind===species&&rockField(p.x,floorAt(p.x,p.z)+.6,p.z)>=.64)!;
+    subject=new T.Vector3(p.x,floorAt(p.x,p.z)+.54,p.z);
+    offset=new T.Vector3(-side*1.35,1.7,side*.52);diameter=1.1;
+  }else if(kind==='rock'){
+    const [x,z]=rockSpecs[1];
+    subject=new T.Vector3(x,floorAt(x,z)+2.3,z);
+    offset=new T.Vector3(-10,side===1?2:6,side*4);diameter=9;
+  }else if(kind==='kelp'||kind==='grass'){
+    const plant=sectorPlants(0,0).find(p=>p.kind===(kind==='kelp'?'kelp':'seagrass'))!;
+    const {x,z}=plant;
+    subject=new T.Vector3(x,floorAt(x,z)+(kind==='kelp'?3:.25),z);
+    offset=new T.Vector3(side*2.1,kind==='kelp'?.45:2.1,-3.6);diameter=kind==='kelp'?4.5:2.0;
+  }else if(kind==='surface'){
+    subject=new T.Vector3(side*4,8,7);offset=new T.Vector3(0,-5,2.3);diameter=14;
+  }else if(kind==='open-water'){
+    const x=29,z=-122;
+    subject=new T.Vector3(x,floorAt(x,z)+1,z);
+    offset=new T.Vector3(side*1.5,3.1,side*6.3);diameter=11;
+  }else{
+    subject=new T.Vector3(-1,floorAt(-1,11),11);
+    offset=new T.Vector3(side*2.2,1.65,4.6);diameter=9;
+  }
+  if(!close)offset.multiplyScalar(1.6);
+  view.pos=subject.clone().add(offset).toArray();
+  if(kind==='open-water'||kind.startsWith('wreck')||kind.startsWith('jelly'))for(let i=0;i<25;i++)renderer.advance(t,view);
+  collide(view.pos);
+  if(kind.startsWith('anemone'))for(let i=0;i<25;i++)renderer.advance(t,view);
+  const delta=subject.clone().sub(new T.Vector3(...view.pos));
+  view.yaw=Math.atan2(delta.x,-delta.z);view.pitch=Math.atan2(delta.y,Math.hypot(delta.x,delta.z));
+  rr.camera.fov=close?Math.min(62,Math.max(7,77*diameter/delta.length())):62;
+  rr.camera.updateProjectionMatrix();
+  rr.render(view,t);
+  document.querySelector('#depth')!.textContent=(9-view.pos[1]).toFixed(1)+' m';
+  return {clearance:meshClearance(view.pos),position:view.pos,fov:rr.camera.fov,triangles:renderer.triangles};
+};
+(window as any).__inspectAnemones=()=>{
+  const {anemones,terrainGroup}=renderer as any;
+  return anemones.specimens.map(({mesh,normal,rock,first}:any)=>{
+    const from=first.clone().addScaledVector(normal,.32);
+    const ray=new T.Raycaster(from,normal.clone().negate(),0,.50);
+    const hit=ray.intersectObject(terrainGroup.children[rock],false)[0];
+    const exposed=[];
+    for(const distance of [2,15,64]){
+      anemones.update(mesh.position.clone().addScaledVector(normal,distance).toArray(),1);
+      exposed.push(mesh.visible?mesh.geometry.index.count/3:0);
+    }
+    anemones.update(view.pos,1);
+    return {rock,anchor:first.clone().sub(mesh.position).dot(normal),contact:hit?.point.distanceTo(first),exposed};
+  });
+};
+(window as any).__isolateAnemone=(time:number)=>{
+  const {scene,camera,gpu,anemones}=renderer as any;
+  const target=anemones.specimens.find((site:any)=>site.rock===4).mesh;
+  const saved=scene.children.map((obj:any)=>[obj,obj.visible]);
+  const previous=scene.background;
+  for(const [obj] of saved)if(obj!==target&&!obj.isLight)obj.visible=false;
+  scene.background=new T.Color(0);
+  (renderer as any).time.value=time;
+  gpu.shadowMap.needsUpdate=true;
+  gpu.render(scene,camera);
+  scene.background=previous;
+  for(const [obj,visible] of saved)obj.visible=visible;
+};
+(window as any).__inspectAdditions=()=>{
+  const rr=renderer as any;
+  const wreck=rr.wreck,box=wreck.geometry.boundingBox;
+  const p=wreck.geometry.attributes.position,sample=new T.Vector3();
+  let exposed=0,buried=0,rockIntersections=0;
+  for(let i=0;i<p.count;i++){
+    sample.fromBufferAttribute(p,i);
+    const ground=floorAt(sample.x,sample.z);
+    if(sample.y<ground-.025){buried++;continue;}
+    exposed++;
+    if(rockField(sample.x,sample.y,sample.z)<-.07)rockIntersections++;
+  }
+  const ray=new T.Raycaster(),down=new T.Vector3(0,-1,0),approaches=[];
+  for(let i=1;i<8;i++)for(let j=1;j<9;j++){
+    const x=T.MathUtils.lerp(box.min.x,box.max.x,i/8);
+    const z=T.MathUtils.lerp(box.min.z,box.max.z,j/9);
+    ray.set(new T.Vector3(x,box.max.y+2.2,z),down);
+    const hit=ray.intersectObject(wreck,false)[0];
+    if(!hit||hit.point.y-floorAt(x,z)<.73||Math.abs(hit.face?.normal.y??0)<.43)continue;
+    const from:[number,number,number]=[x,box.max.y+1.5,z];
+    const to:[number,number,number]=[x,hit.point.y-.25,z];
+    collide(to,from);
+    approaches.push({target:hit.point.toArray(),resolved:to,overlap:meshClearance(to)});
+  }
+  const jelly=rr.jellies.specimens[0];
+  view.pos=[jellySites[0][0]+2.2,floorAt(jellySites[0][0],jellySites[0][1])+6,jellySites[0][1]+2];
+  renderer.advance(1.,view);
+  const initial=jelly.group.position.toArray(),firstRotation=jelly.group.rotation.toArray().slice(0,3);
+  renderer.advance(1.81,view);
+  const motion=jelly.group.position.distanceTo(new T.Vector3(...initial));
+  return {rockIntersections,exposed,buried,approaches,barnacles:wreck.children[0]?.userData.shells??0,jellyMotion:motion,
+    jellyRotationChanged:jelly.group.rotation.toArray().slice(0,3).some((angle:number,i:number)=>angle!==firstRotation[i]),
+    jellySites:jellySites.length,visibleJellies:rr.jellies.specimens.filter((item:any)=>item.group.visible).length};
+};
+(window as any).__inspectSwimmers=([x,z]:number[])=>{
+  paused=true;
+  view.pos=[x,floorAt(x,z)+3,z];view.pitch=0;
+  const rr=renderer as any,life=rr.life;
+  const groups=[['clownfish',rr.fish,.23],['reefFish',life.reefFish,.20],
+    ['dolphin',life.dolphin,.14],['turtle',[rr.turtle],.21]] as const;
+  const reef=rr.terrainGroup.children;
+  const ray=new T.Raycaster(), up=new T.Vector3(0,1,0);
+  const sides=reef.map((mesh:any)=>mesh.material.side);
+  reef.forEach((mesh:any)=>mesh.material.side=T.DoubleSide);
+  const matrix=new T.Matrix4(),position=new T.Vector3();
+  const count:Record<string,number>={},penetrations:Record<string,number>={},centerInside:Record<string,number>={};
+  const nearReef:Record<string,number>={};
+  let firstInside:object|null=null;
+  const check=(kind:string,at:any,radius:number,time:number)=>{
+    count[kind]=(count[kind]||0)+1;
+    const candidate=reef.find((mesh:any)=>mesh.geometry.boundingBox.distanceToPoint(at)<radius+.06);
+    if(!candidate)return;
+    nearReef[kind]=(nearReef[kind]||0)+1;
+    if(meshClearance(at.toArray(),radius)>.007)penetrations[kind]=(penetrations[kind]||0)+1;
+    if(rockField(at.x,at.y,at.z)>.01)return;
+    ray.set(at,up);
+    const hit=ray.intersectObjects(reef,false)[0];
+    if(hit?.face&&hit.face.normal.y>0){
+      centerInside[kind]=(centerInside[kind]||0)+1;
+      firstInside??={kind,time,position:at.toArray(),viewer:[x,z]};
+    }
+  };
+  try{
+    for(let k=0;k<900;k++){
+      const time=k*.14;view.yaw=k*.019;
+      renderer.advance(time,view);
+      for(const [kind,models,stroke] of groups)for(const mesh of models){
+        const {boundingBox:box,boundingSphere:sphere}=mesh.geometry;
+        const tail=kind==='clownfish'?stroke*Math.max(0,-box.min.x)**1.3:
+          kind==='turtle'?stroke*Math.max(0,box.max.z-.70,-box.min.z-.70):stroke;
+        check(kind,mesh.position,(sphere.radius+sphere.center.length()+tail)*mesh.scale.x,time);
+      }
+      const sphere=life.silvers.geometry.boundingSphere;
+      for(let j=0;j<life.silvers.count;j++){
+        life.silvers.getMatrixAt(j,matrix);
+        const scale=Math.hypot(...matrix.elements.slice(0,3));
+        position.setFromMatrixPosition(matrix);
+        check('school',position,(sphere.radius+sphere.center.length()+.18)*scale,time);
+      }
+    }
+  }finally{reef.forEach((mesh:any,i:number)=>mesh.material.side=sides[i]);}
+  return {position:[x,z],count,nearReef,penetrations,centerInside,firstInside};
+};
+(window as any).__startEelApproach=()=>{
+  const rr=renderer as any;
+  const [x,home]=firstEelBed,z=home+3.95;
+  t=0;auto=false;tour=0;view.pos=[x,floorAt(x,z)+1.46,z];view.yaw=0;view.pitch=-.12;
+  rr.camera.fov=62;rr.camera.updateProjectionMatrix();renderer.advance(t,view);
+  paused=false;awaken();
+};
+(window as any).__eelState=()=>{
+  const {nearestExposure,exposed,sheltered}=(renderer as any).discoveries;
+  return {nearestExposure,exposed,sheltered,position:view.pos};
+};
+`;
+const bundle=await build({
+  stdin:{contents:source+inspection,resolveDir:here,loader:'ts'},
+  bundle:true,format:'iife',target:['chrome61'],write:false,loader:{'.css':'empty'},
+  define:{
+    REEF_TEXTURE_ASSETS:JSON.stringify(compact?
+      Object.fromEntries(Object.keys(JSON.parse(await readFile(resolve(here,'compact-textures.json'),'utf8')))
+        .map(name=>[name,name.replace(/\.[^.]+$/,'.webp')])):{}),
+    REEF_CROP_KELP_ATLAS:JSON.stringify(compact),
+  },
+  plugins:compact?[await compactMeshes(here)]:[],
+});
+const browser=await chromium.launch(await browserLaunchOptions());
+try{
+  const page=await browser.newPage({viewport:{width:840,height:525}});
+  const errors=[],external=[],views=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('console',m=>{if(m.type()==='error'&&!m.text().includes('404'))errors.push(m.text());});
+  await page.route('**/*',async route=>{
+    const url=new URL(route.request().url());
+    if(url.origin!==origin.origin){external.push(url.href);return route.abort();}
+    if(url.pathname===new URL(compact?'reef.js':'assets/study.js',origin).pathname)
+      return route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0].text});
+    return route.continue();
+  });
+  await page.goto(origin.href);
+  await page.waitForFunction(()=>document.body.dataset.ready==='true');
+  if(swimmers){
+    const samples=[];
+    for(const coords of [[1.5,17],[0,-39],[-15,-50],[18,-61],[27,-84],[55,-118]])
+      samples.push(await page.evaluate(coords=>window.__inspectSwimmers(coords),coords));
+    const overlaps=samples.reduce((n,s)=>n+Object.values(s.penetrations).reduce((a,b)=>a+b,0),0);
+    const centers=samples.reduce((n,s)=>n+Object.values(s.centerInside).reduce((a,b)=>a+b,0),0);
+    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
+    if(baseline)assert(centers>0,'old routes should reproduce a swimmer center inside a drawn rock');
+    else assert.equal(overlaps+centers,0,'swimmer body and tail envelope must clear drawn rock surfaces');
+    await writeFile(resolve(evidence,'checks.json'),JSON.stringify({pass:true,baseline,overlaps,centers,samples},null,2)+'\n');
+    console.log({overlaps,centers,samples:samples.length});
+    process.exitCode=0;
+  }else{
+  const names=spread?['entry','route','east','west','shelf','distant']:
+    textureReview?['rock','sand','wreck-hull','kelp','branching-coral','star','abalone','urchin','tang','butterfly','turtle']:
+    discoveries?['urchin','abalone','eel','bubbles']:
+    materials?['star','coral','branching-coral','rock','sand','kelp']:
+    benthic?['conch','scallop','cucumber']:
+    additions?['wreck','wreck-hull','jelly','jelly-flock','grass','kelp']:
+    anemones?['anemone','anemone-olive','anemone-wreck']:
+    ['star','scallop','cucumber','conch','tang','butterfly','school','clown','turtle','dolphin',
+      'coral','branching-coral','rock','kelp','grass','sand','surface','open-water'];
+  for(const name of names){
+    for(const view of spread?['play']:textureReview?['near']:['near','reverse','play']){
+      const pose=await page.evaluate(([kind,view])=>window.__inspectArt(kind,view==='reverse'?-1:1,view!=='play'),[name,view]);
+      assert(pose.clearance<.002,name+' '+view);
+      if(textureReview)await page.screenshot({path:resolve(evidence,`${name}-${view}.png`)});
+      else await page.screenshot({path:resolve(evidence,`${name}-${view}.jpg`),type:'jpeg',quality:88});
+      views.push({name,view,...pose});
+    }
+  }
+  let additionChecks;
+  if(additions){
+    additionChecks=await page.evaluate(()=>window.__inspectAdditions());
+    assert.equal(additionChecks.rockIntersections,0,'wreck above the seabed must be clear of reefs');
+    assert(additionChecks.exposed>1000&&additionChecks.buried>30,'recognizable hull with a settled base');
+    assert(additionChecks.approaches.length>=5,'multiple points on the drawn wreck were approached');
+    assert(additionChecks.barnacles>15,'small barnacle colonies are attached to drawn hull surfaces');
+    assert(additionChecks.approaches.every(approach=>approach.overlap<.003),'actual camera clearance at the wreck');
+    assert(additionChecks.jellyMotion>.03&&additionChecks.jellyRotationChanged&&additionChecks.visibleJellies>=3);
+  }
+  let anemoneChecks;
+  let silhouetteChanges;
+  if(anemones){
+    anemoneChecks=await page.evaluate(()=>window.__inspectAnemones());
+    assert.equal(anemoneChecks.length,6,'all authored placements must hit the drawn reef');
+    for(const site of anemoneChecks){
+      assert(Math.abs(site.anchor-.043)<.001 && site.contact<.002,`rock ${site.rock} foot contact`);
+      const [near,far,culled]=site.exposed;
+      assert(near>far*2 && far>0 && culled===0,`rock ${site.rock} mesh detail and culling`);
+    }
+    await page.evaluate(()=>window.__inspectArt('anemone-wreck',1,true));
+    const frames=[];
+    const canvas=page.locator('canvas');
+    for(const time of [3.2,3.2,4.8]){
+      await page.evaluate(time=>window.__isolateAnemone(time),time);
+      frames.push(PNG.sync.read(await canvas.screenshot()));
+    }
+    const isTissue=(rgba,i)=>rgba[i]+rgba[i+1]+rgba[i+2]>48;
+    const bounds=frames[0];
+    const silhouetteDifference=frame=>{
+      let count=0;
+      for(let y=92;y<410;y++)for(let x=228;x<612;x++){
+        const i=(y*bounds.width+x)*4;
+        if(isTissue(bounds.data,i)!==isTissue(frame.data,i))count++;
+      }
+      return count;
+    };
+    assert(silhouetteDifference(frames[1])<32,'the silhouette is stable at an unchanged time');
+    silhouetteChanges=silhouetteDifference(frames[2]);
+    assert(silhouetteChanges>250,'the actual crown silhouette changes at a fixed camera');
+  }
+  let eelBehavior;
+  if(discoveries){
+    await page.evaluate(()=>window.__startEelApproach());
+    await page.waitForFunction(()=>window.__eelState().nearestExposure>.95);
+    await page.keyboard.down('w');
+    try{await page.waitForFunction(()=>window.__eelState().position[2]<5.32);}
+    finally{await page.keyboard.up('w');}
+    await page.waitForFunction(()=>window.__eelState().nearestExposure<.16);
+    const near=await page.evaluate(()=>window.__eelState());
+    await page.keyboard.down('s');
+    try{await page.waitForFunction(()=>window.__eelState().position[2]>8.85);}
+    finally{await page.keyboard.up('s');}
+    await page.waitForFunction(()=>window.__eelState().nearestExposure>.86);
+    const returned=await page.evaluate(()=>window.__eelState());
+    eelBehavior={near,returned};
+  }
+  assert.deepEqual(errors,[]);
+  assert.deepEqual(external,[]);
+  await writeFile(resolve(evidence,'checks.json'),JSON.stringify({pass:true,views,eelBehavior,additionChecks,anemoneChecks,silhouetteChanges},null,2)+'\n');
+  console.log(`Rendered ${views.length} local review views in ${evidence}`);
+  }
+}finally{await browser.close();}

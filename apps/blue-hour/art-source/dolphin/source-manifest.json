@@ -1,0 +1,51 @@
+{
+ "slug": "dolphin",
+ "triangles": 71906,
+ "texture_px": 4096,
+ "triangles_light": 35952,
+ "texture_px_light": 1024,
+ "files": {
+  "glb": {
+   "name": "dolphin.glb",
+   "bytes": 5374476
+  },
+  "blend": {
+   "name": "dolphin.blend",
+   "bytes": 6375623
+  },
+  "fbx": {
+   "name": "dolphin.fbx",
+   "bytes": 8202972
+  },
+  "obj": {
+   "name": "dolphin-obj.zip",
+   "bytes": 5468597
+  },
+  "usdz": {
+   "name": "dolphin.usdz",
+   "bytes": 7762764
+  },
+  "glb_light": {
+   "name": "dolphin-light.glb",
+   "bytes": 1129468
+  },
+  "fbx_light": {
+   "name": "dolphin-light.fbx",
+   "bytes": 2608828
+  }
+ },
+ "extras": {
+  "license": "CC0-1.0",
+  "source": "grab3d.com",
+  "dimensions_m": "0.833 x 2.800 x 0.957",
+  "triangles": 71906,
+  "variant": "download",
+  "generator": "Created by grab3d",
+  "created": "2026-09-28"
+ },
+ "origin": {
+  "method": "ai-assisted",
+  "detail": "Base mesh and textures generated with an AI image-to-3D tool (Meshy), then cleaned up, scaled, textured and checked in Blender.",
+  "ai_content": true
+ }
+}

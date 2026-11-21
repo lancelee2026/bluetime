@@ -1,0 +1,10 @@
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { resolve, dirname } from 'node:path';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+const root=resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+const result=spawnSync(process.execPath,['scripts/factory-build.mjs','blue-hour'],{cwd:root,stdio:'inherit'});
+if(result.status) process.exit(result.status);
+const base=resolve(root,'dist/apps/blue-hour');
+createServer(async(req,res)=>{try{const rel=decodeURIComponent(new URL(req.url,'http://localhost').pathname);const file=resolve(base,'.'+(rel==='/'?'/index.html':rel));if(!file.startsWith(base+'/'))throw Error();res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':file.endsWith('.png')?'image/png':'text/html; charset=utf-8');res.end(await readFile(file));}catch{res.writeHead(404).end();}}).listen(8771,'127.0.0.1',()=>console.log('Blue Hour: http://127.0.0.1:8771'));

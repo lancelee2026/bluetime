@@ -1,0 +1,50 @@
+[
+  {
+    "name": "turtle",
+    "vertices": 12413,
+    "faces": 11839,
+    "positionStepMetres": 0.00006103515625,
+    "normalStep": 0.0001220703125,
+    "uvStep": 0.00006103515625
+  },
+  {
+    "name": "fish",
+    "vertices": 11975,
+    "faces": 11248,
+    "positionStepMetres": 0.00006103515625,
+    "normalStep": 0.0001220703125,
+    "uvStep": 0.00006103515625
+  },
+  {
+    "name": "brain",
+    "vertices": 6233,
+    "faces": 4602,
+    "positionStepMetres": 0.00006103515625,
+    "normalStep": 0.0001220703125,
+    "uvStep": 0.00006103515625
+  },
+  {
+    "name": "brainFar",
+    "vertices": 2441,
+    "faces": 1892,
+    "positionStepMetres": 0.00006103515625,
+    "normalStep": 0.0001220703125,
+    "uvStep": 0.00006103515625
+  },
+  {
+    "name": "acropora",
+    "vertices": 8052,
+    "faces": 5849,
+    "positionStepMetres": 0.00006103515625,
+    "normalStep": 0.0001220703125,
+    "uvStep": 0.00006103515625
+  },
+  {
+    "name": "acroporaFar",
+    "vertices": 2423,
+    "faces": 1897,
+    "positionStepMetres": 0.00006103515625,
+    "normalStep": 0.0001220703125,
+    "uvStep": 0.00006103515625
+  }
+]

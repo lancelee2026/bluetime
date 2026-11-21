@@ -1,0 +1,220 @@
+import * as T from 'three';
+import type * as TT from '../../node_modules/@types/three/index';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { movingVolumes, rockField, sandFloor, steerAboveReef, swimmerExtent } from './landscape';
+import { tileSize, type HabitatPlant } from './open-water';
+
+type BottomAnimal='scallop'|'cucumber';
+type FloorLife=BottomAnimal|'star'|'conch';
+type Model={material:TT.MeshStandardMaterial;geometry:TT.BufferGeometry};
+const kinds: FloorLife[] = ['star', 'conch', 'scallop', 'cucumber'];
+const routeFinds: [FloorLife, number, number, number, number][] = [
+  ['star',1.0,11, .86,.48], ['conch',3,10,.80,1.15], ['scallop',-.15,6.7,.79,-.63],
+  ['cucumber',3.7,4.5,1.05,.55], ['star',-5,-26,.73,.55], ['conch',7,-47,.75,2.4],
+  ['scallop',-5,-65,.78,1.8], ['cucumber',10,-91,.94,.40],
+];
+const reefFishAnchors=[[-4,2],[4,-9],[-9,-22],[10,-34],[-13,-49],[9,-62],[-11,-78],[14,-98]];
+const schoolSpacing=30;
+
+const hash = (x: number, z: number) => {
+  let n = Math.imul(x, 0x164ba4d7) ^ Math.imul(z, 0x27d4eb2d);
+  n = Math.imul(n ^ (n >>> 15), 0x85ebca77);
+  return ((n ^ (n >>> 13)) >>> 0) / 4294967296;
+};
+const TAU = Math.PI * 2;
+export const dolphinStroke = 'float fluke=pow(clamp((-position.x-.32)/1.34,0.,1.),1.6);transformed.y+=sin(uOceanTime*3.8+position.x*3.2)*fluke*.14;';
+export const shoalStroke = 'transformed.z+=sin(uOceanTime*13.+position.x*10.)*pow(clamp(-position.x,0.,1.),1.25)*.18;';
+export const reefFishStroke = 'transformed.z+=sin(uOceanTime*10.+position.x*9.)*pow(clamp(-position.x,0.,1.),1.25)*.20;';
+
+export class SeaLife {
+  private readonly dolphin: TT.Mesh[] = [];
+  private readonly reefFish: TT.Mesh[] = [];
+  private readonly silvers: TT.InstancedMesh;
+  private readonly pose = new T.Object3D();
+  private readonly up = new T.Vector3(0,1,0);
+  private readonly groundNormal = new T.Vector3();
+  private readonly rotation = new T.Quaternion();
+  private readonly bounds: typeof movingVolumes = [];
+  private readonly swimRadii:number[]=[];
+  private readonly schoolRadius:number;
+  private readonly schoolLeader=new T.Vector3();
+  private readonly schoolSlots: {x:number;z:number;seed:number}[] = [];
+  private schoolCellX = Infinity;
+  private schoolCellZ = Infinity;
+  private nextSchoolCount = 0;
+  readonly sightings = { schools: 0, schoolFish: 0, dolphins: 0, reefFish: 0 };
+
+  constructor(scene: TT.Scene, private readonly bottomMaterial: TT.MeshStandardMaterial,
+      dolphin: Model & {depth: TT.MeshDepthMaterial},
+      private readonly conch: Model,
+      private readonly star: Model,
+      private readonly bottom: Record<BottomAnimal, TT.BufferGeometry>,
+      tang:Model, butterfly:Model, school:Model) {
+    // The scan's crown conch opens upward in asset coordinates. Roll about its
+    // long axis so the aperture faces the sand and the lip remains visible from the side.
+    conch.geometry.rotateZ(Math.PI * .86);
+    // This specimen is a single valve. Its ribbed exterior faces down in asset coordinates.
+    bottom.scallop.rotateX(Math.PI);
+    for(const shell of [conch.geometry,bottom.scallop]){
+      shell.computeBoundingBox();
+      shell.translate(0,-shell.boundingBox!.min.y,0);
+    }
+    for (let i=0;i<2;i++) {
+      const mesh=new T.Mesh(dolphin.geometry,dolphin.material);
+      mesh.scale.setScalar(i===0?1:.80);
+      this.addSwimmer(scene,mesh,.20,.35,.09,.14);
+      mesh.castShadow=true;mesh.customDepthMaterial=dolphin.depth;
+      this.dolphin.push(mesh);
+    }
+    for(let i=0;i<8;i++){
+      const model=i%2?butterfly:tang;
+      const mesh=new T.Mesh(model.geometry,model.material);
+      mesh.scale.setScalar(.38+(i%3)*.055);
+      this.addSwimmer(scene,mesh,.08,.06,.12,.20);
+      this.reefFish.push(mesh);
+    }
+    this.schoolRadius=swimmerExtent(school.geometry,.18)*.50;
+    this.silvers=new T.InstancedMesh(school.geometry,school.material,320);
+    this.silvers.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    this.silvers.frustumCulled=false;
+    this.silvers.count=0;
+    scene.add(this.silvers);
+  }
+
+  private addSwimmer(scene: TT.Scene, mesh: TT.Mesh, x: number, y: number, z: number, stroke:number) {
+    const box=mesh.geometry.boundingBox!;
+    const half=new T.Vector3(
+      Math.max(-box.min.x,box.max.x)*mesh.scale.x+x,
+      Math.max(-box.min.y,box.max.y)*mesh.scale.y+y,
+      Math.max(-box.min.z,box.max.z)*mesh.scale.z+z,
+    );
+    const collider={center:mesh.position,half,rotation:mesh.quaternion};
+    scene.add(mesh); this.bounds.push(collider); movingVolumes.push(collider);
+    this.swimRadii.push(swimmerExtent(mesh.geometry,stroke)*mesh.scale.x);
+  }
+
+  bottomForTile(tx: number,tz: number, plants: HabitatPlant[]) {
+    const objects=routeFinds.filter(([,x,z])=>Math.floor(x/tileSize)===tx&&Math.floor(z/tileSize)===tz);
+    const closeDetails=objects.length, meadows=plants.filter(plant=>plant.kind==='seagrass');
+    // Each habitat has a pair of grass patches. Place one animal beside the pair.
+    for(let j=0;j<meadows.length;j+=2){
+      const plant=meadows[j],index=j/2;
+      const turn=hash(tx*41+j,tz*53+17)*TAU;
+      const x=T.MathUtils.clamp(plant.x+Math.cos(turn)*2.4,tx*tileSize+.4,(tx+1)*tileSize-.4);
+      const z=T.MathUtils.clamp(plant.z+Math.sin(turn)*2.4,tz*tileSize+.4,(tz+1)*tileSize-.4);
+      if(objects.some(([,ax,az])=>(ax-x)**2+(az-z)**2<2.25))continue;
+      objects.push([kinds[(index+Math.abs(tx+tz)*3)%kinds.length],x,z,.58+hash(tx-11,tz+j*7)*.44,turn]);
+    }
+    const parts:TT.BufferGeometry[]=[], shells:TT.BufferGeometry[]=[], stars:TT.BufferGeometry[]=[];
+    for(const [kind,x,z,scale,turn] of objects){
+      const y=sandFloor(x,z);
+      if(rockField(x,y+.25,z)<.42)continue;
+      this.groundNormal.set(sandFloor(x-.25,z)-sandFloor(x+.25,z),.5,sandFloor(x,z-.25)-sandFloor(x,z+.25)).normalize();
+      this.pose.position.set(x,y-(kind==='conch'?.008:.012),z);
+      this.pose.scale.setScalar(scale*(kind==='conch'?3.9:1));
+      this.pose.quaternion.setFromUnitVectors(this.up,this.groundNormal)
+        .multiply(this.rotation.setFromAxisAngle(this.up,turn));
+      this.pose.updateMatrix();
+      if(kind==='conch')shells.push(this.conch.geometry.clone().applyMatrix4(this.pose.matrix));
+      else if(kind==='star')stars.push(this.star.geometry.clone().applyMatrix4(this.pose.matrix));
+      else parts.push(this.bottom[kind].clone().applyMatrix4(this.pose.matrix));
+    }
+    const result:TT.Mesh[]=[];
+    for(const [pieces,material] of [[parts,this.bottomMaterial],[shells,this.conch.material],[stars,this.star.material]] as const){
+      if(!pieces.length)continue;
+      const g=mergeGeometries(pieces)!;
+      pieces.forEach(p=>p.dispose());
+      const mesh=new T.Mesh(g,material);
+      mesh.receiveShadow=true;
+      mesh.castShadow=closeDetails>0;
+      result.push(mesh);
+    }
+    return result;
+  }
+
+  update(t: number, x: number, z: number, yaw: number, quality: number) {
+    this.sightings.dolphins=0;this.sightings.reefFish=0;
+    for(const [i,mesh] of this.dolphin.entries()){
+      const phase=t*.145+i*.37+.25;
+      const px=7.8*Math.sin(phase)-i*7, pz=-12-i*37+15*Math.cos(phase);
+      mesh.position.set(px,Math.max(sandFloor(px,pz)+6.6,-9.0+i*1.8)+.26*Math.sin(2.1*t+i),pz);
+      const yaw=Math.atan2(15*Math.sin(phase),7.8*Math.cos(phase));
+      const climb=steerAboveReef(mesh.position,yaw,this.swimRadii[i]);
+      mesh.rotation.set(Math.sin(phase)*.075,yaw,climb+.06*Math.sin(t*3.8+i));
+      mesh.visible=(x-px)**2+(z-pz)**2<56**2;
+      this.sightings.dolphins+=Number(mesh.visible);
+    }
+    for(const [i,mesh] of this.reefFish.entries()){
+      const phase=i*2.39+t*(.29+.015*(i%3));
+      const [anchorX,anchorZ]=reefFishAnchors[i];
+      const px=anchorX+1.3*Math.cos(phase);
+      const pz=anchorZ+2.5*Math.sin(phase);
+      const bed=sandFloor(px,pz);
+      mesh.position.set(px,bed+1.9+.28*Math.sin(phase*2),pz);
+      const yaw=Math.atan2(-2.5*Math.cos(phase),-1.3*Math.sin(phase));
+      const climb=steerAboveReef(mesh.position,yaw,this.swimRadii[i+2]);
+      mesh.rotation.set(0,yaw,climb+.065*Math.sin(phase));
+      mesh.visible=(x-px)**2+(z-pz)**2<55**2;
+      this.sightings.reefFish+=Number(mesh.visible);
+    }
+
+    this.selectSchools(x,z);
+    let used=0,schools=0;
+    const right=Math.sin(yaw),front=-Math.cos(yaw);
+    for(let i=0;i<this.nextSchoolCount;i++){
+      const slot=this.schoolSlots[i];
+      const dx=slot.x-x,dz=slot.z-z,distance=Math.hypot(dx,dz);
+      if(distance>65 || (distance>14 && (dx*right+dz*front) < distance*.24-7))continue;
+      const angle=t*.23+slot.seed*TAU;
+      const leaderX=slot.x+5.2*Math.cos(angle),leaderZ=slot.z+4.4*Math.sin(angle);
+      const heading=Math.atan2(-4.4*Math.cos(angle),-5.2*Math.sin(angle));
+      const fullness=(quality>0?18:11)*(1-.72*T.MathUtils.smoothstep(distance,16,61));
+      const count=Math.ceil(fullness);
+      const floor=sandFloor(leaderX,leaderZ);
+      // Use one height adjustment for the school, including the outer rows and their bob.
+      const formationReach=Math.hypot(2.5*.62,1.3*.54+.15);
+      this.schoolLeader.set(leaderX,floor+4.1,leaderZ);
+      const climb=steerAboveReef(this.schoolLeader,heading,formationReach+this.schoolRadius,this.schoolRadius+.32);
+      const lift=this.schoolLeader.y-floor-4.1;
+      for(let j=0;j<count;j++){
+        if(used>=this.silvers.instanceMatrix.count)break;
+        const row=j%6, column=Math.floor(j/6);
+        const behind=-(row-2.5)*.62;
+        const side=(column-1.3)*.54+.15*Math.sin(t*1.9+j*1.83);
+        const px=leaderX+Math.cos(heading)*behind+Math.sin(heading)*side;
+        const pz=leaderZ-Math.sin(heading)*behind+Math.cos(heading)*side;
+        const waterY=Math.max(floor,sandFloor(px,pz))+4.1+lift+.32*Math.sin(j*2.35+t*1.2);
+        this.pose.position.set(px,waterY,pz);
+        this.pose.rotation.set(0,heading+.12*Math.sin(j*2.9+t*1.7),climb+.055*Math.sin(t*2+j));
+        this.pose.scale.setScalar((.36+.14*hash(j,Math.round(slot.seed*65500)))*Math.min(1,fullness-j));
+        this.pose.updateMatrix();
+        this.silvers.setMatrixAt(used++,this.pose.matrix);
+      }
+      schools++;
+    }
+    this.silvers.count=used;
+    this.silvers.instanceMatrix.needsUpdate=true;
+    this.sightings.schools=schools;
+    this.sightings.schoolFish=used;
+  }
+
+  private selectSchools(x: number,z: number) {
+    const cellX=Math.floor(x/schoolSpacing),cellZ=Math.floor(z/schoolSpacing);
+    if(this.schoolCellX===cellX&&this.schoolCellZ===cellZ)return;
+    this.schoolCellX=cellX;this.schoolCellZ=cellZ;
+    this.schoolSlots.length=0;
+    for(let dz=-2;dz<=2;dz++)for(let dx=-2;dx<=2;dx++){
+      const tx=cellX+dx,tz=cellZ+dz,seed=hash(tx+841,tz-612);
+      const px=(tx+.26+seed*.48)*schoolSpacing,pz=(tz+.26+hash(tx,tz)*.48)*schoolSpacing;
+      this.schoolSlots.push({x:px,z:pz,seed});
+    }
+    this.nextSchoolCount=this.schoolSlots.length;
+  }
+
+  dispose() {
+    for(const bound of this.bounds){
+      const i=movingVolumes.indexOf(bound);if(i>=0)movingVolumes.splice(i,1);
+    }
+    this.silvers.dispose();
+  }
+}

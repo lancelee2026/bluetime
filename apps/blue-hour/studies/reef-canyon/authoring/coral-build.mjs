@@ -1,0 +1,30 @@
+// Offline authoring: continuous soft-tissue isosurfaces, welded/simplified before shipping.
+// Meshoptimizer MIT used only here; no WASM, decoder, or source volume in the browser.
+import * as T from '../../../node_modules/three/build/three.module.js';
+import {MarchingCubes} from '../../../node_modules/three/examples/jsm/objects/MarchingCubes.js';
+import {mergeVertices} from '../../../node_modules/three/examples/jsm/utils/BufferGeometryUtils.js';
+import {MeshoptSimplifier} from '/tmp/blue-hour-art-tools/node_modules/meshoptimizer/index.js';
+import {writeFile} from 'node:fs/promises';import {resolve,dirname} from 'node:path';import {fileURLToPath} from 'node:url';
+await MeshoptSimplifier.ready;const here=dirname(fileURLToPath(import.meta.url));const output=[],records=[];
+let seed=727;const r=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+const smoothMin=(a,b,k)=>{const h=Math.max(k-Math.abs(a-b),0)/k;return Math.min(a,b)-h*h*k*.25;};
+function capsule(x,y,z,s){const [ax,ay,az,bx,by,bz,ra,rb]=s,dx=bx-ax,dy=by-ay,dz=bz-az,t=Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy+(z-az)*dz)/(dx*dx+dy*dy+dz*dz)));return Math.hypot(x-ax-dx*t,y-ay-dy*t,z-az-dz*t)-(ra+(rb-ra)*t);}
+for(const species of ['acropora','cauliflower','finger']){
+ const segments=[],balls=[];
+ if(species==='acropora'){segments.push([0,-.1,0,0,.28,0,.14,.12]);for(let i=0;i<11;i++){const a=i*2.39996,rad=.42+r()*.22,h=.35+r()*.15,ex=Math.cos(a)*rad,ez=Math.sin(a)*rad;segments.push([0,.14,0,ex,h,ez,.10,.055]);for(let j=0;j<4;j++){const t=.38+j*.19,tx=ex*t+(r()-.5)*.12,tz=ez*t+(r()-.5)*.12,top=h+.19+r()*.24;segments.push([ex*t,h*t,ez*t,tx,top,tz,.043,.028]);if(j>0){const da=a+1.4;segments.push([tx,h*.9,tz,tx+Math.cos(da)*.13,top*.96,tz+Math.sin(da)*.13,.033,.023]);}}}}
+ if(species==='cauliflower'){balls.push([0,.25,0,.48,.45,.43]);for(let i=0;i<45;i++){const a=i*2.39996,rad=.12+.48*Math.sqrt(r()),y=.24+r()*.35;balls.push([Math.cos(a)*rad,y,Math.sin(a)*rad,.12+r()*.12,.13+r()*.12,.12+r()*.1]);}}
+ if(species==='finger'){balls.push([0,.08,0,.47,.16,.42]);for(let i=0;i<18;i++){const a=i*2.39996,rad=.12+.35*r(),x=Math.cos(a)*rad,z=Math.sin(a)*rad;segments.push([x,.03,z,x+(r()-.5)*.13,.3+r()*.53,z+(r()-.5)*.13,.08,.047+r()*.018]);}}
+ const N=88,mc=new MarchingCubes(N,new T.MeshBasicMaterial(),false,false,90000);mc.isolation=0;const span=2.35;
+ for(let z=0;z<N;z++)for(let y=0;y<N;y++)for(let x=0;x<N;x++){const px=(x/(N-1)-.5)*span,py=(y/(N-1)-.5)*span+.42,pz=(z/(N-1)-.5)*span;let d=10;for(const s of segments)d=smoothMin(d,capsule(px,py,pz,s),.045);for(const b of balls){const q=Math.hypot((px-b[0])/b[3],(py-b[1])/b[4],(pz-b[2])/b[5])-1;d=smoothMin(d,q*Math.min(b[3],b[4],b[5]),.055);}const ripple=(Math.sin(px*39+py*11)*Math.sin(pz*31-py*23))*.0025;mc.field[x+N*(y+N*z)]=d+ripple;}
+ mc.update();const count=mc.count,g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(mc.geometry.attributes.position.array.slice(0,count*3),3));g.scale(span/2,span/2,span/2);g.translate(0,.42,0);const welded=mergeVertices(g,1e-5),pos=welded.attributes.position.array,idx=new Uint32Array(welded.index.array);const [lod,error]=MeshoptSimplifier.simplify(idx,pos,3,3600*3,.009,['Regularize']);welded.setIndex(Array.from(lod));welded.computeVertexNormals();const used=new Map(),v=[],indices=[];
+ for(const old of lod){if(!used.has(old)){used.set(old,used.size);const p=welded.attributes.position,n=welded.attributes.normal;v.push(Math.round(p.getX(old)*4096),Math.round(p.getY(old)*4096),Math.round(p.getZ(old)*4096),Math.round(n.getX(old)*1024),Math.round(n.getY(old)*1024),Math.round(n.getZ(old)*1024));}indices.push(used.get(old));}
+ // Count *oriented* shared edges. The generated volume may be inward; correct it globally once.
+ let volume=0;for(let i=0;i<indices.length;i+=3){const a=indices[i]*6,b=indices[i+1]*6,c=indices[i+2]*6;volume+=v[a]*(v[b+1]*v[c+2]-v[b+2]*v[c+1])+v[a+1]*(v[b+2]*v[c]-v[b]*v[c+2])+v[a+2]*(v[b]*v[c+1]-v[b+1]*v[c]);}if(volume<0){for(let i=0;i<indices.length;i+=3)[indices[i+1],indices[i+2]]=[indices[i+2],indices[i+1]];for(let i=0;i<v.length;i+=6)for(let k=3;k<6;k++)v[i+k]*=-1;}
+ // Quantisation is an authoring weld: collapse sub-step edges and remove their zero-area faces.
+ const weldedQuant=new Map(),remap=[],cleanV=[],cleanI=[];for(let j=0;j<v.length;j+=6){const key=v.slice(j,j+3).join(',');if(!weldedQuant.has(key)){weldedQuant.set(key,cleanV.length/6);cleanV.push(...v.slice(j,j+6));}remap.push(weldedQuant.get(key));}for(let j=0;j<indices.length;j+=3){const a=remap[indices[j]],b=remap[indices[j+1]],c=remap[indices[j+2]];if(a!==b&&b!==c&&c!==a)cleanI.push(a,b,c);}v.length=0;v.push(...cleanV);indices.length=0;indices.push(...cleanI);
+ output.push(`export const ${species}={vertices:${JSON.stringify(v)},indices:${JSON.stringify(indices)}};`);
+ const highPos=new Float32Array(v.filter((_,i)=>i%6<3).map(n=>n/4096));const [low]=MeshoptSimplifier.simplify(new Uint32Array(indices),highPos,3,1400*3,.035,['Regularize']);const lowGeo=new T.BufferGeometry();lowGeo.setAttribute('position',new T.BufferAttribute(highPos,3));lowGeo.setIndex(Array.from(low));lowGeo.computeVertexNormals();const lowVertices=v.slice();for(let j=0;j<lowGeo.attributes.normal.count;j++)for(let k=0;k<3;k++)lowVertices[j*6+3+k]=Math.round(lowGeo.attributes.normal.array[j*3+k]*1024);output.push(`export const ${species}Low={vertices:${JSON.stringify(lowVertices)},indices:${JSON.stringify(Array.from(low))}};`);console.log(species+' low faces',low.length/3);
+ records.push({species,faces:indices.length/3,vertices:used.size,error,source:'original continuous soft-union field',positionStep:1/4096,normalStep:1/1024});g.dispose();welded.dispose();mc.geometry.dispose();mc.material.dispose();console.log(records.at(-1));
+}
+await writeFile(resolve(here,'../coral-assets.ts'),'// Original offline-authored continuous tissue meshes. Authoring script: authoring/coral-build.mjs. Explicit quantised numbers.\n'+output.join('\n'));
+await writeFile(resolve(here,'../CORAL_AUTHORING.json'),JSON.stringify(records,null,2));

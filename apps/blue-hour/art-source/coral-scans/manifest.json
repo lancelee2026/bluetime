@@ -1,0 +1,48 @@
+[
+  {
+    "name": "acropora",
+    "faces": 5849,
+    "vertices": 8052,
+    "shadowFaces": 590,
+    "error": 0.024652132764458656,
+    "sourceFaces": 150000,
+    "sourceBounds": {
+      "min": [
+        -0.13230541348457336,
+        -0.0005320259951986372,
+        -0.04117107391357422
+      ],
+      "max": [
+        0.12471674382686615,
+        0.1679624319076538,
+        0.17950564622879028
+      ]
+    },
+    "canonicalWidth": 2.4,
+    "license": "CC0",
+    "source": "https://3d.si.edu/object/3d/acropora-secale%3Acb2e1f4d-8eaa-454b-b61d-cc78b6b64b7b"
+  },
+  {
+    "name": "brain",
+    "faces": 4602,
+    "vertices": 6233,
+    "shadowFaces": 600,
+    "error": 0.024685144424438477,
+    "sourceFaces": 99994,
+    "sourceBounds": {
+      "min": [
+        -0.03998100012540817,
+        -0.018108999356627464,
+        -0.03294900059700012
+      ],
+      "max": [
+        0.03996099904179573,
+        0.01806499995291233,
+        0.03282900154590607
+      ]
+    },
+    "canonicalWidth": 2.4,
+    "license": "CC0",
+    "source": "https://3d-api.si.edu/voyager/3d_package:009463d3-6f58-4f5b-8e60-915805a876ee"
+  }
+]

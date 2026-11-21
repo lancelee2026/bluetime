@@ -1,0 +1,29 @@
+[
+  {
+    "species": "acropora",
+    "faces": 6660,
+    "vertices": 3303,
+    "error": 0.00895096454769373,
+    "source": "original continuous soft-union field",
+    "positionStep": 0.000244140625,
+    "normalStep": 0.0009765625
+  },
+  {
+    "species": "cauliflower",
+    "faces": 3600,
+    "vertices": 1802,
+    "error": 0.008504184894263744,
+    "source": "original continuous soft-union field",
+    "positionStep": 0.000244140625,
+    "normalStep": 0.0009765625
+  },
+  {
+    "species": "finger",
+    "faces": 5626,
+    "vertices": 2813,
+    "error": 0.00898604467511177,
+    "source": "original continuous soft-union field",
+    "positionStep": 0.000244140625,
+    "normalStep": 0.0009765625
+  }
+]

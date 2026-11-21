@@ -1,0 +1,28 @@
+[
+  {
+    "name": "dolphin",
+    "source": "dolphin/dolphin.glb",
+    "sha256": "f974e6a33796161ba0cf0b1a18b9435ad9ba3dc7e72fe61b75491bf0273778be",
+    "sourceFaces": 71906,
+    "faces": 11000,
+    "vertices": 8221,
+    "textures": [
+      "color",
+      "normal"
+    ],
+    "license": "CC0-1.0"
+  },
+  {
+    "name": "conch",
+    "source": "crown-conch/usnm-877275.glb",
+    "sha256": "f9ea8368d03258de1b15ff63b06d09583df8b33cc7ca6485803e21e9e2537546",
+    "sourceFaces": 150000,
+    "faces": 5500,
+    "vertices": 4329,
+    "textures": [
+      "color",
+      "normal"
+    ],
+    "license": "CC0-1.0"
+  }
+]
