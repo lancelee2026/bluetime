@@ -259,7 +259,9 @@ export function rigCrab(source: TT.BufferGeometry, material: TT.MeshStandardMate
   const group=new T.Group();
   group.add(body,feet);
 
-  const stride=(time:number,effort:number,direction:number,ground?: (x:number,z:number)=>number,defense=0)=>{
+  const footPhases=new Float32Array(8).fill(-1);
+  const stride=(time:number,effort:number,direction:number,ground?: (x:number,z:number)=>number,defense=0,
+    onLanding?: (x:number,z:number)=>void)=>{
     const moving=smooth(effort,.11,.48);
     const lead=direction*moving*.025;
     const pitch=.425-moving*.130+.21*defense+.009*Math.sin(time*10);
@@ -269,7 +271,10 @@ export function rigCrab(source: TT.BufferGeometry, material: TT.MeshStandardMate
     poseClaws(time,moving,defense,body.quaternion);
     for(let leg=0;leg<8;leg++){
       const row=leg%4, side=leg<4?1:-1, path=walkingLegs[row];
-      const phase=(time*4.4+row*.5+(side>0?0:.5))%1;
+      const turns=time*4.4+row*.5+(side>0?0:.5);
+      const phase=turns-Math.floor(turns);
+      const previous=footPhases[leg];
+      footPhases[leg]=moving>.05?turns:-Infinity;
       const swing=Math.max(0,(phase-.62)/.38);
       const planted=phase<.62;
       const stride=.047*moving*(1-row*.094);
@@ -282,6 +287,10 @@ export function rigCrab(source: TT.BufferGeometry, material: TT.MeshStandardMate
       ankle.x+=slide*.85+lead;ankle.y+=lift*.78;
       toe.x+=slide+lead;toe.y+=(ground?.(toe.x,toe.z)??0)+lift;
       ankle.y+=(toe.y-path[3][1]-lift)*.56;
+      if(onLanding&&moving>.05&&planted&&turns>=previous&&turns-previous<.62
+          &&Math.floor(turns)>Math.floor(previous)){
+        onLanding(toe.x,toe.z);
+      }
       for(let i=0;i<segments.length;i++){
         const [segment,u]=segments[i];
         legCenters[i].lerpVectors(joints[segment],joints[segment+1],u);

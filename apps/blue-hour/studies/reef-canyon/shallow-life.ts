@@ -295,9 +295,17 @@ export class ShallowLife {
         const effort=fleeing?.055+.85*running:animal.walking?.32+.38*Math.sin(progress*Math.PI):.055;
         animal.gait+=dt*(.41+effort*.79);
         const yaw=animal.group.rotation.y, scale=animal.size, c=Math.cos(yaw)*scale, s=Math.sin(yaw)*scale;
-        animal.stride(animal.gait+animal.restYaw,effort,
-          Math.cos(animal.moveYaw-animal.baseYaw) >= 0 ? 1 : -1,
-          (x,z)=>(floorAt(p.x+x*c+z*s,p.z-x*s+z*c)-p.y)/scale,defense);
+        const direction=Math.cos(animal.moveYaw-animal.baseYaw)>=0?1:-1;
+        const kick=T.MathUtils.smoothstep(effort,.18,.89);
+        const sand=under&&distance<6.8&&kick>.018?(x:number,z:number)=>{
+          const wx=p.x+x*c+z*s,wz=p.z-x*s+z*c;
+          const heading=-yaw+(direction>0?Math.PI:0);
+          const force=.32+.64*kick;
+          this.sediment.disturb(this.origin.set(wx,floorAt(wx,wz)+.025,wz),time,
+            1+Math.round(kick*(fleeing?3:1)),heading,force);
+        }:undefined;
+        animal.stride(animal.gait+animal.restYaw,effort,direction,
+          (x,z)=>(floorAt(p.x+x*c+z*s,p.z-x*s+z*c)-p.y)/scale,defense,sand);
       }
       let pitch = 0, gape = defense;
       if (animal.shell) {
@@ -315,7 +323,7 @@ export class ShallowLife {
       } else if (animal.fleeing) {
         animal.fleeing = false;
         animal.leaveAt=time+1.4+Math.random()*3;
-        this.sediment.disturb(this.origin.set(p.x,p.y+.045,p.z),time,crab?9:15);
+        if(!crab)this.sediment.disturb(this.origin.set(p.x,p.y+.045,p.z),time,15);
       }
       if (!under || distance > 3.15) continue;
       const [sx,sy,depth] = captureView.project([p.x,p.y+.13,p.z]);
@@ -387,7 +395,7 @@ export class ShallowLife {
       animal.until = time + (crab?crabRecovery:2.04);
       animal.startleArmed=false;
       animal.fleeing = animal.alerted = true;
-      this.sediment.disturb(this.origin.set(p.x,floorAt(p.x,p.z)+.075,p.z),time,crab?30:24,heading+Math.PI);
+      if(!crab)this.sediment.disturb(this.origin.set(p.x,floorAt(p.x,p.z)+.075,p.z),time,24,heading+Math.PI);
       this.escapes++;
       this.lastEscape = names[animal.kind];
       this.lastFled = animal.id;

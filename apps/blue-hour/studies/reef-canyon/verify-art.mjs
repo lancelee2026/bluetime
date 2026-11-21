@@ -15,6 +15,7 @@ const discoveries=args.includes('--discoveries');
 const materials=args.includes('--materials');
 const benthic=args.includes('--benthic');
 const swimmers=args.includes('--swimmers');
+const motion=args.includes('--motion');
 const additions=args.includes('--additions');
 const anemones=args.includes('--anemones');
 const textureReview=args.includes('--texture-review');
@@ -39,6 +40,9 @@ const source=await readFile(resolve(here,'main.ts'),'utf8');
 const inspection=`
 import * as T from 'three';
 import {auditedModels} from './audited-models';
+import {decodeAuditedGeometry} from './audit-mesh';
+import {turtleArt} from './assets';
+import {turtleCycle} from './turtle-swim';
 import {blocksCaptureView,floorAt,rockField,rockSpecs} from './landscape';
 import {sectorPlants,shallowSite} from './open-water';
 import {firstEelBed} from './reef-discoveries';
@@ -343,11 +347,99 @@ const poseFirstCrab=(defense:number,effort=0,time=.02)=>{
   renderer.render(view,t0,false);
   return 9-bottom;
 };
+(window as any).__turtleStrokes=()=>{
+  paused=true;
+  const rr=renderer as any, turtle=rr.turtle,g=turtle.geometry;
+  const scan=decodeAuditedGeometry(turtleArt),p=scan.attributes.position;
+  const tipIds=[[],[]] as number[][],shellIds=[];
+  for(let i=0;i<p.count;i++){
+    const z=p.getZ(i),x=p.getX(i);
+    if(x>.03&&Math.abs(z)>1.19)tipIds[z<0?0:1].push(i);
+    if(Math.abs(z)<.16&&Math.abs(x)<.27&&p.getY(i)>.32)shellIds.push(i);
+  }
+  scan.dispose();
+  const frames=[];
+  view.pos=[0,-9,-4];
+  let maxEnvelope=0,maxShellShift=0;
+  const initial=shellIds.map(i=>g.attributes.position.getY(i));
+  for(let step=0;step<=110;step++){
+    const time=step*.03;
+    renderer.advance(time,view);
+    const live=g.attributes.position;
+    const y=tipIds.map(ids=>ids.reduce((sum,i)=>sum+live.getY(i),0)/ids.length);
+    const [x,_,z]=turtle.position.toArray();
+    frames.push({phase:turtleCycle(time)%1,x,z,y});
+    for(let j=0;j<shellIds.length;j++)maxShellShift=Math.max(maxShellShift,Math.abs(initial[j]-live.getY(shellIds[j])));
+    const point=new T.Vector3();
+    for(let i=0;i<live.count;i++){
+      point.fromBufferAttribute(live,i);
+      maxEnvelope=Math.max(maxEnvelope,point.distanceTo(g.boundingSphere.center)-g.boundingSphere.radius);
+    }
+  }
+  return {frames,maxEnvelope,maxShellShift};
+};
+(window as any).__turtleShot=(time:number)=>{
+  paused=true;
+  const rr=renderer as any;
+  view.pos=[0,-9,-4];
+  renderer.advance(time,view);
+  const turtle=rr.turtle,yaw=turtle.rotation.y;
+  const target=turtle.position;
+  const eye=target.clone().add(new T.Vector3(2.7,1.24,4.55).applyAxisAngle(new T.Vector3(0,1,0),yaw));
+  view.pos=eye.toArray();
+  const axis=target.clone().sub(eye);
+  view.yaw=Math.atan2(axis.x,-axis.z);view.pitch=Math.atan2(axis.y,Math.hypot(axis.x,axis.z));
+  document.querySelector<HTMLButtonElement>('#swim-guide')!.hidden=true;
+  rr.camera.fov=42;rr.camera.updateProjectionMatrix();
+  for(let i=0;i<6;i++)renderer.advance(time,view);
+  renderer.render(view,time,false);
+  document.querySelector('#depth')!.textContent=(9-eye.y).toFixed(1)+' m';
+};
+let octopusThreat:[number,number,number]|undefined;
+let octopusShotTime=0;
+(window as any).__octopusShot=(offset:number)=>{
+  paused=true;
+  const rr=renderer as any, octopus=renderer.octopus;
+  const origin=octopus.group.position;
+  octopusThreat??=[origin.x+.7,origin.y+1.32,origin.z+2.5];
+  const start=t+2;
+  while(octopusShotTime<=offset+.001){
+    octopus.update(start+octopusShotTime,octopusThreat,1);
+    octopusShotTime+=.04;
+  }
+  const target=octopus.group.position.clone().add(new T.Vector3(0,.15,0));
+  const yaw=octopus.group.rotation.y;
+  const eyes=[[-1.2,.75,1.34],[1.2,.78,1.23],[-1.35,.82,-.48],[1.4,.88,-.65]];
+  const eye=eyes.map(v=>target.clone().add(new T.Vector3(...v).applyAxisAngle(new T.Vector3(0,1,0),yaw)))
+    .find(p=>meshClearance(p.toArray(),.14)<.01&&!blocksCaptureView(p.toArray(),target.toArray()))
+    ??new T.Vector3(...octopusThreat);
+  const line=target.clone().sub(eye);
+  view.pos=eye.toArray();view.yaw=Math.atan2(line.x,-line.z);view.pitch=Math.atan2(line.y,Math.hypot(line.x,line.z));
+  document.querySelector<HTMLButtonElement>('#swim-guide')!.hidden=true;
+  rr.camera.fov=39;rr.camera.updateProjectionMatrix();
+  renderer.advance(start+offset,view);
+  renderer.render(view,start+offset,false);
+  document.querySelector('#depth')!.textContent=(9-eye.y).toFixed(1)+' m';
+  return octopus.state;
+};
+(window as any).__trackSediment=()=>{
+  const dust=(renderer as any).sediment;
+  const events=[];
+  const disturb=dust.disturb.bind(dust);
+  dust.disturb=(at:any,time:number,count:number,heading?:number,force=1)=>{
+    if(force<1)events.push({time,count,force,gap:at.y-floorAt(at.x,at.z),origin:[at.x,at.z]});
+    disturb(at,time,count,heading,force);
+  };
+  (window as any).__crabDust=events;
+};
 (window as any).__inspectOctopus=()=>{
   paused=true;
   const octopus=renderer.octopus,start=octopus.group.position.clone();
   const eye:[number,number,number]=[start.x+.7,start.y+1.32,start.z+2.5];
-  const frames=[],begin=performance.now();
+  const frames=[],swimming=[],begin=performance.now();
+  const rig=octopus as any, p=rig.skin.mesh.geometry.attributes.position, skin=rig.skin.rest;
+  const mantle=[];
+  for(let i=0;i<p.count;i++)if(skin[i*3+1]>.13&&skin[i*3+2]<-.16)mantle.push(i);
   let maxStep=0,overlap=0,maxUpdateMs=0;
   for(let i=0;i<=210;i++){
     const prior=octopus.group.position.clone();
@@ -359,10 +451,22 @@ const poseFirstCrab=(defense:number,effort=0,time=.02)=>{
     overlap=Math.max(overlap,meshClearance([current.x,current.y+.38,current.z],.29));
     if(i%20===0) frames.push({state:octopus.state,moved:current.distanceTo(start),
       hidden:blocksCaptureView(eye,[current.x,current.y+.42,current.z])});
+    if(octopus.state==='retreating'){
+      const width=Math.max(...mantle.map(i=>p.getX(i)))-Math.min(...mantle.map(i=>p.getX(i)));
+      const tip=new T.Vector3();
+      let swept=0;
+      const trailing=rig.joints.filter((arm:any)=>{
+        tip.copy(arm[18].point);
+        rig.trailArms(tip);
+        if(tip.z-arm[18].point.z>.09)swept++;
+        return tip.z>arm[0].point.z+.075;
+      }).length;
+      swimming.push({width,trailing,swept,pace:Math.hypot(current.x-prior.x,current.z-prior.z)/.04});
+    }
   }
   const hidden=octopus.group.position.clone(),state=octopus.state;
   for(let i=211;i<=770;i++)octopus.update(t+i*.04,[eye[0]+20,eye[1],eye[2]],1);
-  return {maxStep,overlap,maxUpdateMs,frames,initiallyVisible:!frames[0].hidden,
+  return {maxStep,overlap,maxUpdateMs,frames,swimming,initiallyVisible:!frames[0].hidden,
     state,retreatMeters:hidden.distanceTo(start),returnMeters:octopus.group.position.distanceTo(start),
     elapsed:performance.now()-begin};
 };
@@ -524,7 +628,7 @@ const poseFirstCrab=(defense:number,effort=0,time=.02)=>{
   view.pos=[x,floorAt(x,z)+3,z];view.pitch=0;
   const rr=renderer as any,life=rr.life;
   const groups=[['clownfish',rr.fish,.23],['reefFish',life.reefFish,.20],
-    ['dolphin',life.dolphin,.14],['turtle',[rr.turtle],.21]] as const;
+    ['dolphin',life.dolphin,.14],['turtle',[rr.turtle],0]] as const;
   const reef=rr.terrainGroup.children;
   const ray=new T.Raycaster(), up=new T.Vector3(0,1,0);
   const sides=reef.map((mesh:any)=>mesh.material.side);
@@ -553,8 +657,7 @@ const poseFirstCrab=(defense:number,effort=0,time=.02)=>{
       renderer.advance(time,view);
       for(const [kind,models,stroke] of groups)for(const mesh of models){
         const {boundingBox:box,boundingSphere:sphere}=mesh.geometry;
-        const tail=kind==='clownfish'?stroke*Math.max(0,-box.min.x)**1.3:
-          kind==='turtle'?stroke*Math.max(0,box.max.z-.70,-box.min.z-.70):stroke;
+        const tail=kind==='clownfish'?stroke*Math.max(0,-box.min.x)**1.3:stroke;
         check(kind,mesh.position,(sphere.radius+sphere.center.length()+tail)*mesh.scale.x,time);
       }
       const sphere=life.silvers.geometry.boundingSphere;
@@ -679,8 +782,10 @@ try{
     await page.setViewportSize({width:1000,height:650});
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     const samples=[];
-    for(const [name,yaw,time] of [['sea-backlit',-1.03,4],['sea-frontlit',1.48,4],['sea-moving',-1.03,5.25]]){
-      await page.evaluate(([yaw,time])=>window.__inspectSky(yaw,time,.07),[yaw,time]);
+    for(const [name,yaw,time,pitch] of [
+      ['sea-backlit',-1.03,4,.07],['sea-frontlit',1.48,4,.07],['sea-moving',-1.03,5.25,.07],['sea-whitecap-close',1.48,4,-.22],
+    ]){
+      await page.evaluate(([yaw,time,pitch])=>window.__inspectSky(yaw,time,pitch),[yaw,time,pitch]);
       await page.screenshot({path:resolve(evidence,name+'.png')});
     }
     for(const [name,time,deep] of [['bed-shallow',4,false],['bed-shallow-later',4.45,false],['bed-deeper',4,true]]){
@@ -716,13 +821,46 @@ try{
       JSON.stringify({walk:crab.minSupport,rest:crab.rest.supportMargin,raised:crab.raised.supportMargin}));
     assert.deepEqual(errors,[]);
     console.log('Rendered fixed views of wind crests and shallow-to-deep focusing',samples);
+  }else if(motion){
+    const turtle=await page.evaluate(()=>window.__turtleStrokes());
+    await writeFile(resolve(evidence,'turtle-strokes.json'),JSON.stringify(turtle,null,2));
+    for(const fin of [0,1]){
+      const heights=turtle.frames.map(frame=>frame.y[fin]);
+      assert(Math.max(...heights)-Math.min(...heights)>.45,'each leading flipper visibly sweeps');
+    }
+    assert(turtle.maxEnvelope<=.001&&turtle.maxShellShift<.001,'the turtle shell stays rigid and fins fit the swimming volume');
+    const rates=turtle.frames.slice(1).map((frame,i)=>({phase:frame.phase,
+      step:Math.hypot(frame.x-turtle.frames[i].x,frame.z-turtle.frames[i].z)}));
+    const speedOf=(low,high)=>{
+      const values=rates.filter(frame=>frame.phase>low&&frame.phase<high);
+      return values.reduce((sum,frame)=>sum+frame.step,0)/values.length;
+    };
+    assert(speedOf(.28,.54)>speedOf(.72,.96)*1.40,'the power stroke increases actual travel speed');
+    for(const [name,time] of [['recover',.1],['power',.75],['glide',1.22]]){
+      await page.evaluate(time=>window.__turtleShot(time),time);
+      await page.screenshot({path:resolve(evidence,'turtle-'+name+'.png')});
+    }
+    const poses=[];
+    for(const [name,time] of [['rest',0],['draw-in',.80],['jet',1.40],['glide',1.80]]){
+      poses.push(await page.evaluate(time=>window.__octopusShot(time),time));
+      await page.screenshot({path:resolve(evidence,'octopus-'+name+'.png')});
+    }
+    assert(poses.includes('retreating'));
+    assert.deepEqual(errors,[]);
+    console.log('Verified synchronized turtle strokes and rendered octopus jet poses',poses);
   }else if(ecosystem){
+    await page.evaluate(()=>window.__trackSediment());
     const octopus=await page.evaluate(()=>window.__inspectOctopus());
     await writeFile(resolve(evidence,'octopus-path.json'),JSON.stringify(octopus,null,2));
     assert(octopus.initiallyVisible);
     assert(octopus.frames.some(frame=>frame.state==='retreating'));
     assert(octopus.frames.some(frame=>frame.state==='sheltered'&&frame.hidden),'the rendered wreck or reef obscures the octopus from the dive approach');
     assert(octopus.maxStep<.20&&octopus.overlap<.007&&octopus.retreatMeters>1.8&&octopus.returnMeters<.1);
+    assert(octopus.swimming.some(frame=>frame.trailing>=5&&frame.swept>=5),
+      'the extending arms trail while the others can curl near the body');
+    const mantle=octopus.swimming.map(frame=>frame.width);
+    assert(Math.max(...mantle)-Math.min(...mantle)>.019,'the living mantle changes shape during a jet');
+    assert(Math.max(...octopus.swimming.map(frame=>frame.pace))>1.5,'the retreat accelerates in pulses');
     const beds=[];
     for(const [x,z] of [[4,-10],[4,-77],[120,-163]]){
       const bed=await page.evaluate(([x,z])=>window.__inspectBeds(x,z),[x,z]);
@@ -738,6 +876,9 @@ try{
     }
     const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('blue-hour.snorkel.v1')));
     assert.equal(saved.catches.mixed.filter(id=>id.startsWith('s:')).length,2);
+    const gentleSteps=await page.evaluate(()=>window.__crabDust);
+    assert(gentleSteps.some(puff=>puff.force>.32&&puff.force<.76&&puff.count<=2),'ordinary crab steps stir finer sand');
+    await writeFile(resolve(evidence,'crab-walk-dust.json'),JSON.stringify(gentleSteps,null,2));
     assert.deepEqual(errors,[]);
     await writeFile(resolve(evidence,'ecosystem.json'),JSON.stringify({octopus,beds},null,2));
     console.log('Verified distant captures, moving and resting crabs, octopus retreat and return',octopus.maxUpdateMs);
@@ -831,6 +972,7 @@ try{
       },task);
       await held.goto(origin.href);
       await held.waitForFunction(()=>document.body.dataset.ready==='true');
+      await held.evaluate(()=>window.__trackSediment());
       await held.evaluate(id=>window.__previewShore(id,3.23),id);
       await held.keyboard.down('w');
       try{
@@ -842,6 +984,15 @@ try{
         return pose[0]===id&&Number(pose[6])>(kind==='crab'?.70:.42);
       },[id,kind]);
       await held.screenshot({path:resolve(evidence,kind+'-escape.png')});
+      if(kind==='crab'){
+        await held.waitForFunction(()=>window.__crabDust.some(puff=>puff.force>.84));
+        await held.evaluate(()=>new Promise(resolve=>{
+          let left=9;
+          const frame=()=>--left?requestAnimationFrame(frame):resolve();
+          requestAnimationFrame(frame);
+        }));
+        await held.screenshot({path:resolve(evidence,'crab-kick.png')});
+      }
       await held.waitForFunction(id=>!document.body.dataset.escape?.startsWith(id+','),id);
       const flight=(await held.evaluate(()=>window.flight)).filter(frame=>frame.startsWith(id+','))
         .map(frame=>frame.split(',').slice(2).map(Number));
@@ -849,6 +1000,11 @@ try{
       const a=flight.at(0),b=flight.at(-1);
       assert(Math.hypot(a[0]-b[0],a[2]-b[2])>.9);
       if(kind==='crab'){
+        const dust=await held.evaluate(()=>window.__crabDust);
+        await writeFile(resolve(evidence,'crab-foot-dust.json'),JSON.stringify(dust,null,2));
+        assert(dust.some(puff=>puff.force>.84&&puff.count>=3)&&dust.every(puff=>Math.abs(puff.gap-.025)<.001),
+          'fast footfalls produce scale-adjusted dust at the floor');
+        assert(new Set(dust.map(puff=>puff.origin.map(n=>n.toFixed(2)).join(','))).size>4);
         const warning=flight.find(frame=>frame[4]>.90);
         assert(warning&&Math.hypot(warning[0]-a[0],warning[2]-a[2])<.035,'claws rise while the crab still holds its ground');
         const travel=frame=>Math.hypot(frame[0]-a[0],frame[2]-a[2]);

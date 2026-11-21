@@ -5,7 +5,7 @@ const capacity = 128;
 
 export class Sediment {
   readonly mesh: TT.Points<TT.BufferGeometry, TT.ShaderMaterial>;
-  private readonly seeds = new Float32Array(capacity * 3);
+  private readonly seeds = new Float32Array(capacity * 4);
   private readonly directions = new Float32Array(capacity * 3);
   private readonly origins = new Float32Array(capacity * 3);
   private index = 0;
@@ -14,14 +14,15 @@ export class Sediment {
   constructor(clock: { value: number }, resolution: { value: number }) {
     const geometry = new T.BufferGeometry();
     geometry.setAttribute('position', new T.BufferAttribute(this.origins, 3).setUsage(T.DynamicDrawUsage));
-    geometry.setAttribute('birth', new T.BufferAttribute(this.seeds, 3).setUsage(T.DynamicDrawUsage));
+    geometry.setAttribute('birth', new T.BufferAttribute(this.seeds, 4).setUsage(T.DynamicDrawUsage));
     geometry.setAttribute('velocity', new T.BufferAttribute(this.directions, 3).setUsage(T.DynamicDrawUsage));
     this.clear();
     const material = new T.ShaderMaterial({
       uniforms: { clock, resolution },
       vertexShader: `
         uniform float clock, resolution;
-        attribute vec3 birth, velocity;
+        attribute vec4 birth;
+        attribute vec3 velocity;
         varying float opacity, grain;
         void main() {
           float seconds=clock-birth.x, period=birth.y;
@@ -36,7 +37,7 @@ export class Sediment {
           grain=birth.z;
           opacity=(.60+.4*grain)*smoothstep(0.,.13,seconds)*(1.-smoothstep(.26,1.,u))
             *smoothstep(.15,.55,-view.z)*(1.-smoothstep(9.,18.,-view.z));
-          float width=mix(.105,.43,birth.z)*(.24+1.8*spread);
+          float width=mix(.105,.43,birth.z)*(.24+1.8*spread)*birth.w;
           gl_PointSize=clamp(width*resolution/max(.1,-view.z),1.,108.);
         }`,
       fragmentShader: `
@@ -60,16 +61,16 @@ export class Sediment {
     this.mesh.renderOrder = 3;
   }
 
-  disturb(at: TT.Vector3, time: number, count: number, heading = 0) {
+  disturb(at: TT.Vector3, time: number, count: number, heading = 0, force = 1) {
     const attributes = this.mesh.geometry.attributes;
     for (let i = 0; i < count; i++) {
       const slot = this.index++ % capacity;
       const seed = Math.random();
       const angle = heading + (Math.random() - .5) * 3.7;
-      const speed = .22 + Math.random() * .54;
-      attributes.position.setXYZ(slot, at.x + Math.random() * .14 - .07, at.y, at.z + Math.random() * .14 - .07);
-      attributes.birth.setXYZ(slot, time + Math.random() * .15, 1.4 + seed * 2.3, seed);
-      attributes.velocity.setXYZ(slot, Math.cos(angle) * speed, .09 + Math.random() * .37, Math.sin(angle) * speed);
+      const speed = (.22 + Math.random() * .54)*force;
+      attributes.position.setXYZ(slot, at.x + (Math.random()-.5)*.14*force, at.y, at.z + (Math.random()-.5)*.14*force);
+      attributes.birth.setXYZW(slot, time + Math.random()*.15*force, (1.4 + seed*2.3)*force, seed, force);
+      attributes.velocity.setXYZ(slot, Math.cos(angle)*speed, (.09 + Math.random()*.37)*force, Math.sin(angle)*speed);
     }
     attributes.position.needsUpdate = attributes.birth.needsUpdate = attributes.velocity.needsUpdate = true;
     this.emitted += count;
@@ -77,7 +78,7 @@ export class Sediment {
 
   clear() {
     this.index = this.emitted = 0;
-    for (let i = 0; i < capacity; i++) this.seeds[i * 3] = -30;
+    for (let i = 0; i < capacity; i++) this.seeds[i * 4] = -30;
     if (this.mesh) this.mesh.geometry.attributes.birth.needsUpdate = true;
   }
 }
