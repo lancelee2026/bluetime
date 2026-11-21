@@ -3,18 +3,18 @@ import type * as TT from '../../node_modules/@types/three/index';
 
 const smooth = T.MathUtils.smoothstep;
 
-// Resting hip, raised merus, ankle and toe. The rear pair is shorter and less splayed.
+// Hip, raised outer joint, ankle and toe. The four pairs fan along the shell.
 const walkingLegs = [
-  [[.090,.143,-.121],[.197,.213,-.139],[.241,.081,-.167],[.270,.005,-.196]],
-  [[.102,.139,-.086],[.218,.219,-.094],[.271,.089,-.120],[.291,.005,-.150]],
-  [[.103,.134,-.051],[.208,.205,-.039],[.253,.082,-.035],[.273,.005,-.039]],
-  [[.089,.129,-.017],[.170,.185,.031],[.206,.070,.059],[.226,.005,.082]],
+  [[.090,.130,-.121],[.217,.151,-.183],[.262,.043,-.221],[.286,.005,-.259]],
+  [[.102,.139,-.086],[.261,.145,-.102],[.278,.047,-.131],[.257,.005,-.149]],
+  [[.103,.134,-.051],[.244,.131,.004],[.214,.041,.030],[.182,.005,.061]],
+  [[.089,.129,-.017],[.180,.114,.055],[.151,.036,.088],[.119,.005,.109]],
 ] as const;
 const terminalRadius=[.0027,.0030,.0026,.0023];
 const segments = [
   [0,0,.010],[0,.17,.016],[0,.40,.022],[0,.68,.024],[0,.86,.019],
-  [0,1,.015],[1,.15,.016],[1,.36,.014],[1,.65,.012],[1,.83,.009],
-  [1,1,.007],[2,.21,.007],[2,.50,.0055],[2,.77,.0043],[2,.93,.0031],[2,1,.0018],
+  [0,1,.015],[1,.15,.016],[1,.36,.016],[1,.65,.014],[1,.83,.011],
+  [1,1,.008],[2,.21,.0085],[2,.50,.0068],[2,.77,.0043],[2,.93,.0031],[2,1,.0018],
 ] as const;
 const facets = 10;
 
@@ -29,7 +29,7 @@ function animateClaws(geometry:TT.BufferGeometry){
   const positions=geometry.attributes.position as TT.BufferAttribute;
   const normals=geometry.attributes.normal as TT.BufferAttribute;
   const point=new T.Vector3(),normal=new T.Vector3(),root=new T.Vector3(),tip=new T.Vector3();
-  const palm=new T.Quaternion(),splay=new T.Quaternion(),finger=new T.Quaternion();
+  const palm=new T.Quaternion(),steer=new T.Quaternion(),finger=new T.Quaternion();
   const drawn=new Set(geometry.index!.array);
   const claws=chelipeds.map(({side,wrist,hinge,edge})=>{
     const vertices=[];
@@ -52,11 +52,13 @@ function animateClaws(geometry:TT.BufferGeometry){
   return (time:number,walking:number,defense:number)=>{
     for(const {side,wrist,hinge,vertices} of claws){
       const sway=Math.sin(time*6.8+side*1.3)*.041*walking;
-      const display=defense*(.94+side*.06);
-      palm.setFromAxisAngle(clawRoll,-side*(.86+.89*display+sway));
-      splay.setFromAxisAngle(clawYaw,side*(-.16-.60*display));
-      palm.premultiply(splay);
-      root.copy(wrist).add(tip.set(side*(.018*display-.019),.006+.093*display,-.021-.034*display));
+      const display=defense*(.95+side*.035);
+      // Extend the wrists first; then turn the palms out and lift the fingertips.
+      const opening=smooth(display,0,.72);
+      palm.setFromAxisAngle(clawRoll,-side*(.86+2.66*display+sway));
+      palm.premultiply(steer.setFromAxisAngle(fingerAxis,-.42*display));
+      palm.premultiply(steer.setFromAxisAngle(clawYaw,side*(-.16+.29*display)));
+      root.copy(wrist).add(tip.set(side*(.094*opening-.019),.006+.057*display,-.021-.039*display));
       finger.setFromAxisAngle(fingerAxis,.65*display);
       for(const {i,weight,dactyl,p,n} of vertices){
         point.copy(p);normal.copy(n);
@@ -65,6 +67,9 @@ function animateClaws(geometry:TT.BufferGeometry){
           normal.lerp(tip.copy(n).applyQuaternion(finger),dactyl);
         }
         point.sub(wrist).applyQuaternion(palm).add(root).lerp(p,1-weight);
+        const elbow=4*weight*(1-weight)*opening;
+        point.x+=side*.017*elbow;
+        point.y-=.025*elbow;
         normal.applyQuaternion(palm).lerp(n,1-weight).normalize();
         positions.setXYZ(i,point.x,point.y,point.z);
         normals.setXYZ(i,normal.x,normal.y,normal.z);
@@ -83,7 +88,12 @@ export function rigCrab(source: TT.BufferGeometry, material: TT.MeshStandardMate
   for(let i=0;i<index.count;i+=3){
     const face=[index.getX(i),index.getX(i+1),index.getX(i+2)];
     // Separate the usable carapace and claws from fused walking legs in the scan.
-    const inShell=face.every(j=>shellPositions.getZ(j)<.032-.126*smooth(Math.abs(shellPositions.getX(j)),.12,.205));
+    const inShell=face.every(j=>{
+      const lateral=Math.abs(shellPositions.getX(j));
+      const rearEdge=.032-.126*smooth(lateral,.12,.205);
+      const fusedLeg=.034*smooth(lateral,.10,.15)*(1-smooth(shellPositions.getY(j),.17,.26));
+      return shellPositions.getZ(j)<rearEdge-fusedLeg;
+    });
     if(inShell)faces.push(...face);
   }
   carapace.setIndex(faces);
@@ -136,7 +146,7 @@ export function rigCrab(source: TT.BufferGeometry, material: TT.MeshStandardMate
     const pitch=.425-moving*.130+.21*defense+.009*Math.sin(time*10);
     body.rotation.set(pitch,0,moving*.030*Math.sin(time*17));
     body.position.copy(rearPivot).sub(rotatedPivot.copy(rearPivot).applyEuler(body.rotation));
-    body.position.y+=.002+moving*.004*Math.sin(time*16);
+    body.position.y+=-.086+moving*.003*Math.sin(time*16);
     poseClaws(time,moving,defense);
     for(let leg=0;leg<8;leg++){
       const row=leg%4, side=leg<4?1:-1, path=walkingLegs[row];
