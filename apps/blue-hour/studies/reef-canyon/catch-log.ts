@@ -3,11 +3,11 @@ export type Catch = { id: string; kind: CatchKind };
 export type CatchCounts = Record<CatchKind, number>;
 
 export const tasks = {
-  mixed: { title: '浅滩采集', goals: { crab: 3, scallop: 5 }, bonus: 100, detail: '螃蟹 3 只、扇贝 5 枚。可以分几潜完成。' },
+  mixed: { title: '海底采集', goals: { crab: 3, scallop: 5 }, bonus: 100, detail: '螃蟹 3 只、扇贝 5 枚。可以分几潜完成。' },
   trail: { title: '循迹找蟹', goals: { crab: 3, scallop: 0 }, bonus: 80, detail: '捞到 3 只受惊逃跑的螃蟹，顺着泥沙追。' },
   single: { title: '上浮前拾贝', goals: { crab: 0, scallop: 3 }, bonus: 70, detail: '上浮前捞齐 3 枚扇贝。' },
   quiet: { title: '轻潜捕捞', goals: { crab: 1, scallop: 2 }, bonus: 90, detail: '上浮前捞 1 只螃蟹、2 枚扇贝，全程别惊跑生物。' },
-  split: { title: '礁脚寻获', goals: { crab: 1, scallop: 2 }, bonus: 75, detail: '到西侧礁脚捞 1 只螃蟹，再去东侧海草边捞 2 枚扇贝。' },
+  split: { title: '礁脚寻获', goals: { crab: 1, scallop: 2 }, bonus: 75, detail: '先捞 1 只螃蟹，再捞 2 枚扇贝。' },
 } as const;
 export type Task = keyof typeof tasks;
 export const taskList: Task[] = ['mixed', 'trail', 'single', 'quiet', 'split'];
@@ -15,7 +15,8 @@ export const points: CatchCounts = { crab: 20, scallop: 10 };
 export const names: Record<CatchKind, string> = { crab: '螃蟹', scallop: '扇贝' };
 
 
-const catches = /^[cs][1-9]\d?$/;
+const catches = /^[cs](?:[1-9]\d?|:-?\d{1,7}:-?\d{1,7}:[0-9])$/;
+const extraLimit = 256;
 const kindOf = (id: string): CatchKind => id[0] === 'c' ? 'crab' : 'scallop';
 const reefFoot = ['c2', 'c4', 's1', 's2', 's5', 's6'];
 
@@ -23,7 +24,7 @@ export const awards = [
   { title: '初有收获', description: '首次带回螃蟹或扇贝。', reward: '' },
   { title: '悄悄靠近', description: '累计捕捞 3 只螃蟹。', reward: '游快一点也不容易惊跑螃蟹。' },
   { title: '贝壳行家', description: '累计捕捞 5 枚扇贝。', reward: '捕捞扇贝的距离增加 0.4 米。' },
-  { title: '满载而归', description: '首次完成任意一种浅滩任务。', reward: '' },
+  { title: '满载而归', description: '首次完成任意一种捕捞任务。', reward: '' },
   { title: '轻潜高手', description: '完成「轻潜捕捞」。', reward: '轻潜捕捞多 4 秒。' },
 ] as const;
 
@@ -64,8 +65,8 @@ function parse(raw: string | null | undefined): Profile {
   if (!raw) return empty();
   const value = JSON.parse(raw);
   const count = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
-  const validIds = (ids: unknown): ids is string[] => Array.isArray(ids) &&
-    ids.length <= 24 && ids.every(id => typeof id === 'string' && catches.test(id));
+  const validIds = (ids: unknown, limit=24): ids is string[] => Array.isArray(ids) &&
+    ids.length <= limit && ids.every(id => typeof id === 'string' && catches.test(id));
   if (!value || !count(value.score) || !count(value.tasks) || !count(value.totals?.crab) || !count(value.totals?.scallop)) {
     throw new Error('Stored catch log is invalid');
   }
@@ -88,7 +89,7 @@ function parse(raw: string | null | undefined): Profile {
   profile.assigned = value.assigned === true || (value.assigned !== false && Object.values(profile.catches).some(ids => ids.length > 0));
   profile.guideSeen = value.guideSeen === true;
   const extras: unknown = value.extras;
-  if (validIds(extras)) profile.extras = [...new Set(extras)];
+  if (validIds(extras,extraLimit)) profile.extras = [...new Set(extras)];
   return profile;
 }
 
@@ -145,7 +146,7 @@ export class CatchLog {
   get task() { return this.profile.task; }
   get rule() { return tasks[this.task]; }
   get oneDive() { return this.task === 'single' || this.task === 'quiet'; }
-  allows(id: string) { return this.task !== 'split' || reefFoot.includes(id); }
+  allows(id: string) { return this.task !== 'split' || id[1]===':' || reefFoot.includes(id); }
   get ids() { return this.profile.catches[this.task]; }
   get score() { return this.profile.score; }
   get unlocked() {
@@ -162,7 +163,7 @@ export class CatchLog {
   taskFinished(task: Task) { return complete(this.taskCounts(task), tasks[task].goals); }
 
   recordExtra({id,kind}: Catch) {
-    if (this.ids.includes(id)||this.profile.extras.includes(id)) return 0;
+    if (!catches.test(id)||this.ids.includes(id)||this.profile.extras.includes(id)||this.profile.extras.length>=extraLimit) return 0;
     this.profile.extras.push(id);
     this.profile.totals[kind]++;
     const gained = points[kind];

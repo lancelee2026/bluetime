@@ -67,6 +67,19 @@ try{
     }finally{await page.keyboard.up('w');}
     assert(await page.evaluate(()=>window.voices.some(v=>v.loop&&v.duration>7)));
     assert(await page.evaluate(()=>window.voices.some(v=>!v.loop&&v.duration>3.5)));
+    if(name==='mobile'){
+      await page.waitForTimeout(1900);
+      const idle=await page.evaluate(()=>({
+        position:document.body.dataset.position,
+        breaths:Number(document.body.dataset.diverBreaths),
+        bubbles:Number(document.body.dataset.diverBubbles),
+        sounds:window.voices.filter(v=>!v.loop&&v.duration>3.5&&v.duration<9).length,
+      }));
+      await page.waitForFunction(({breaths,bubbles,sounds})=>Number(document.body.dataset.diverBreaths)>=breaths+2
+        &&Number(document.body.dataset.diverBubbles)>bubbles+100
+        &&window.voices.filter(v=>!v.loop&&v.duration>3.5&&v.duration<9).length>=sounds+2,idle,{timeout:18000});
+      assert.equal(await page.locator('body').getAttribute('data-position'),idle.position,'diver breathes and emits bubbles while stationary');
+    }
     await page.screenshot({path:resolve(evidence,'swimming-'+name+'.jpg')});
     await page.keyboard.press('Escape');
     const current=await page.locator('body').getAttribute('data-frame');

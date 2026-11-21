@@ -19,13 +19,14 @@ const additions=args.includes('--additions');
 const anemones=args.includes('--anemones');
 const textureReview=args.includes('--texture-review');
 const compact=args.includes('--compact');
-const sandTrial=args.includes('--sand-trial');
 const sandOnly=args.includes('--sand-only');
 const snorkelFauna=args.includes('--snorkel-fauna');
 const shoreQA=args.includes('--shore-qa');
 const scallopTask=args.includes('--scallop-task');
 const shadows=args.includes('--shadows');
 const waterline=args.includes('--waterline');
+const wreckOnly=args.includes('--wreck-only');
+const ecosystem=args.includes('--ecosystem');
 const reefTiling=args.includes('--reef-tiling');
 const baseline=args.includes('--baseline');
 const origin=new URL(process.env.REEF_URL||'http://127.0.0.1:8772/');
@@ -34,7 +35,7 @@ await mkdir(evidence,{recursive:true});
 const source=await readFile(resolve(here,'main.ts'),'utf8');
 const inspection=`
 import * as T from 'three';
-import {floorAt,rockField,rockSpecs} from './landscape';
+import {blocksCaptureView,floorAt,rockField,rockSpecs} from './landscape';
 import {sectorPlants,shallowSite} from './open-water';
 import {firstEelBed} from './reef-discoveries';
 import {jellySites} from './moon-jellies';
@@ -192,6 +193,56 @@ import {surfaceHeight as waveAt} from './surface-view';
   rr.render(view,t);
   document.querySelector('#depth')!.textContent=(9-view.pos[1]).toFixed(1)+' m';
   return {clearance:meshClearance(view.pos),position:view.pos,fov:rr.camera.fov,triangles:renderer.triangles};
+};
+(window as any).__inspectSky=(yaw:number,time:number)=>{
+  paused=true;
+  const rr=renderer as any;
+  view.pos=[.8,9.20,41.3];view.yaw=yaw;view.pitch=.42;
+  document.querySelector<HTMLButtonElement>('#swim-guide')!.hidden=true;
+  document.querySelector('#depth')!.textContent='0.0 m';
+  renderer.advance(time,view);rr.render(view,time,false);
+};
+(window as any).__inspectOctopus=()=>{
+  paused=true;
+  const octopus=renderer.octopus,start=octopus.group.position.clone();
+  const eye:[number,number,number]=[start.x+.7,start.y+1.32,start.z+2.5];
+  const frames=[],begin=performance.now();
+  let maxStep=0,overlap=0,maxUpdateMs=0;
+  for(let i=0;i<=210;i++){
+    const prior=octopus.group.position.clone();
+    const dt=performance.now();
+    octopus.update(t+i*.04,eye,1);
+    maxUpdateMs=Math.max(maxUpdateMs,performance.now()-dt);
+    const current=octopus.group.position;
+    maxStep=Math.max(maxStep,current.distanceTo(prior));
+    overlap=Math.max(overlap,meshClearance([current.x,current.y+.38,current.z],.29));
+    if(i%20===0) frames.push({state:octopus.state,moved:current.distanceTo(start),
+      hidden:blocksCaptureView(eye,[current.x,current.y+.42,current.z])});
+  }
+  const hidden=octopus.group.position.clone(),state=octopus.state;
+  for(let i=211;i<=770;i++)octopus.update(t+i*.04,[eye[0]+20,eye[1],eye[2]],1);
+  return {maxStep,overlap,maxUpdateMs,frames,initiallyVisible:!frames[0].hidden,
+    state,retreatMeters:hidden.distanceTo(start),returnMeters:octopus.group.position.distanceTo(start),
+    elapsed:performance.now()-begin};
+};
+(window as any).__inspectBeds=(x:number,z:number)=>{
+  paused=true;t=Math.max(t,2);
+  view.pos=[x,floorAt(x,z)+1.8,z];view.yaw=0;view.pitch=-.63;
+  const life=renderer.shallow as any;
+  const capture={bonuses:{crab:false,scallop:false},project:()=>[0,0,0]};
+  for(let i=0;i<6;i++)life.update(t,view,0,capture);
+  const bed=[...life.habitats.values()].filter((p:any)=>p.animals.length>=2)
+    .sort((a:any,b:any)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z))[0] as any;
+  if(bed)view.pos=[bed.x,floorAt(bed.x,bed.z)+1.8,bed.z];
+  const idle=new Set<string>(),moving=new Set<string>();
+  for(let i=0;i<28;i++){
+    life.update(t+i*.52,view,0,capture);
+    for(const a of life.animals)if(a.kind==='crab'&&a.group.visible)
+      (a.walking?moving:idle).add(a.id);
+  }
+  t+=14.6;
+  return {both:[...moving].filter(id=>idle.has(id)),targets:life.animals.filter((a:any)=>
+    a.id.includes(':')&&a.group.visible&&!a.collected).map((a:any)=>({id:a.id,kind:a.kind}))};
 };
 (window as any).__previewShore=(id:string, distance:number, pitchOffset=0)=>{
   const animal=(renderer.shallow as any).animals.find((animal:any)=>animal.id===id);
@@ -396,7 +447,6 @@ const bundle=await build({
       Object.fromEntries(Object.keys(JSON.parse(await readFile(resolve(here,'compact-textures.json'),'utf8')))
         .map(name=>[name,name.replace(/\.[^.]+$/,'.webp')])):{}),
     REEF_CROP_KELP_ATLAS:JSON.stringify(compact),
-    REEF_SAND_TRIAL:JSON.stringify(sandTrial),
   },
   plugins:compact?[await compactMeshes(here)]:[],
 });
@@ -406,16 +456,43 @@ try{
   const errors=[],external=[],views=[];
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(m.type()==='error'&&!m.text().includes('404'))errors.push(m.text());});
+  const hullControl=process.env.REEF_WRECK_TEXTURE?await readFile(process.env.REEF_WRECK_TEXTURE):null;
   await page.route('**/*',async route=>{
     const url=new URL(route.request().url());
     if(url.origin!==origin.origin){external.push(url.href);return route.abort();}
+    if(hullControl&&url.pathname.endsWith('/wreck-color.webp'))return route.fulfill({contentType:'image/webp',body:hullControl});
     if(url.pathname===new URL(compact?'reef.js':'assets/study.js',origin).pathname)
       return route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0].text});
     return route.continue();
   });
   await page.goto(origin.href);
   await page.waitForFunction(()=>document.body.dataset.ready==='true');
-  if(waterline){
+  if(ecosystem){
+    const octopus=await page.evaluate(()=>window.__inspectOctopus());
+    await writeFile(resolve(evidence,'octopus-path.json'),JSON.stringify(octopus,null,2));
+    assert(octopus.initiallyVisible);
+    assert(octopus.frames.some(frame=>frame.state==='retreating'));
+    assert(octopus.frames.some(frame=>frame.state==='sheltered'&&frame.hidden),'the rendered wreck or reef obscures the octopus from the dive approach');
+    assert(octopus.maxStep<.20&&octopus.overlap<.007&&octopus.retreatMeters>1.8&&octopus.returnMeters<.1);
+    const beds=[];
+    for(const [x,z] of [[4,-10],[4,-77],[120,-163]]){
+      const bed=await page.evaluate(([x,z])=>window.__inspectBeds(x,z),[x,z]);
+      assert(bed.both.length>0,'crabs walk and pause near '+x+','+z+' '+JSON.stringify(bed));
+      const scallop=bed.targets.find(animal=>animal.kind==='scallop');
+      assert(scallop,'catchable scallops are present in the remote habitat');
+      if(beds.length<2){
+        await page.evaluate(id=>window.__previewShore(id,1.58),scallop.id);
+        await page.waitForFunction(id=>document.body.dataset.lastCaught===id,scallop.id);
+        assert(await page.locator('#task-strip').isVisible());
+      }
+      beds.push({x,z,...bed});
+    }
+    const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('blue-hour.snorkel.v1')));
+    assert.equal(saved.catches.mixed.filter(id=>id.startsWith('s:')).length,2);
+    assert.deepEqual(errors,[]);
+    await writeFile(resolve(evidence,'ecosystem.json'),JSON.stringify({octopus,beds},null,2));
+    console.log('Verified distant captures, moving and resting crabs, octopus retreat and return',octopus.maxUpdateMs);
+  }else if(waterline){
     await page.setViewportSize({width:450,height:800});
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     const captures=[['sky',.23,4.2],['waterline',.008,4.2],['waterline-second',.008,5.4],['below',-.40,4.2]];
@@ -427,8 +504,20 @@ try{
       const middle=(Math.floor(screenshot.height/2)*screenshot.width+Math.floor(screenshot.width/2))*4;
       assert(screenshot.data[middle+2]>30,name+' rendered into the resized canvas');
     }
+    const skyFrames=[];
+    for(const [name,yaw,time] of [['cloud-initial',1.48,0],['cloud-later',1.48,45],['sky-antimeridian',Math.PI,45]]){
+      await page.evaluate(([yaw,time])=>window.__inspectSky(yaw,time),[yaw,time]);
+      skyFrames.push(PNG.sync.read(await page.screenshot({path:resolve(evidence,name+'.png')})));
+    }
+    const [before,after]=skyFrames;
+    let change=0;
+    for(let y=150;y<400;y++)for(let x=95;x<355;x++){
+      const p=(y*before.width+x)*4;
+      change+=Math.abs(before.data[p]-after.data[p]);
+    }
+    assert(change/(260*250)>.65,'sky pixels visibly drift over 45 seconds at a fixed camera');
     assert.deepEqual(errors,[]);
-    console.log('Rendered sky, moving waterline and submerged views');
+    console.log('Rendered moving clouds, panorama seam headings, waterline and submerged views');
   }else if(scallopTask){
     await page.addInitScript(()=>{
       localStorage.setItem('blue-hour.snorkel.v1',JSON.stringify({version:2,task:'single',assigned:true,guideSeen:true,
@@ -570,7 +659,7 @@ try{
     console.log({overlaps,centers,samples:samples.length});
     process.exitCode=0;
   }else{
-  const names=reefTiling?['rock-east-top','rock-canyon-top','rock-shore-top','rock']:sandOnly?['sand']:snorkelFauna?['crab','live-scallop','octopus']:spread?['entry','route','east','west','shelf','distant']:
+  const names=wreckOnly?['wreck','wreck-hull']:reefTiling?['rock-east-top','rock-canyon-top','rock-shore-top','rock']:sandOnly?['sand']:snorkelFauna?['crab','live-scallop','octopus']:spread?['entry','route','east','west','shelf','distant']:
     textureReview?['rock','sand','wreck-hull','kelp','branching-coral','star','abalone','urchin','tang','butterfly','turtle']:
     discoveries?['urchin','abalone','eel','bubbles']:
     materials?['star','coral','branching-coral','rock','sand','kelp']:
@@ -583,7 +672,7 @@ try{
     for(const view of spread?['play']:textureReview?['near']:['near','reverse','play']){
       const pose=await page.evaluate(([kind,view])=>window.__inspectArt(kind,view==='reverse'?-1:1,view!=='play'),[name,view]);
       assert(pose.clearance<.002,name+' '+view);
-      if(textureReview||sandOnly||snorkelFauna||reefTiling)await page.screenshot({path:resolve(evidence,`${name}-${view}.png`)});
+      if(textureReview||sandOnly||snorkelFauna||reefTiling||wreckOnly)await page.screenshot({path:resolve(evidence,`${name}-${view}.png`)});
       else await page.screenshot({path:resolve(evidence,`${name}-${view}.jpg`),type:'jpeg',quality:88});
       views.push({name,view,...pose});
     }

@@ -1,13 +1,15 @@
 # 蓝时 · 海藻花园
 
-浅滩、海藻花园、礁谷和沉船湾在同一片连续海域。浅滩有可以捕捞的潮滩蟹和活扇贝，继续往深处游可观察珊瑚、鱼群、水母和沉船湾的章鱼。
+浅滩、海藻花园、礁谷和沉船湾在同一片连续海域。浅滩和深水区都有可以捕捞的潮滩蟹和活扇贝，继续往深处游可观察珊瑚、鱼群、水母和沉船湾的章鱼。
+
+完整技术细节见 [蓝时技术架构快照](../../architecture.md)。
 
 ## 试玩
 
 - 本地入口 http://127.0.0.1:8772/
 - 第一次有上下箭头示范。拖动画面调整视线，按住就朝视线方向游，松手减速。电脑支持 WASD、方向键及 Q/E。
 - 捕捞目标进入视野、距离合适且无遮挡时会出现亮圈。点亮圈可直接拾取，对准停稳后也会自动拾取。
-- 浅滩顶部一次显示一个目标。从浅滩采集开始，完成后在原位显示勾和得分，再随机换题。任务进度会保留。
+- 水下一次显示一个任务。从海底采集开始，完成后在原位显示勾和得分，再随机换题。任务进度会保留。
 
 ## 重建
 
@@ -28,7 +30,7 @@ python3 -m http.server 8772 --bind 127.0.0.1 --directory dist/visual-lab/reef-ca
 node apps/blue-hour/studies/reef-canyon/package-preview.mjs
 ```
 
-ZIP 和大小、指纹记录分别在 dist/visual-lab/reef-canyon-preview.zip 和 dist/visual-lab/reef-canyon-preview.json。ZIP 包含同一海域内的自由游动、浅滩捕捞和水下音效。用 verify-snorkel.mjs 复查连贯游动与任务交接。
+ZIP 和大小、指纹记录分别在 dist/visual-lab/reef-canyon-preview.zip 和 dist/visual-lab/reef-canyon-preview.json。ZIP 包含同一海域内的自由游动、捕捞和水下音效。用 verify-snorkel.mjs 复查连贯游动与任务交接。
 
 ## 文件
 

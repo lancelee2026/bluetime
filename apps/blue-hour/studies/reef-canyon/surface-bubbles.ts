@@ -203,12 +203,7 @@ export class DiverBubbles {
       return;
     }
     if(dt===0)return;
-    if(y>8){
-      this.queued=[];
-      this.queuedIndex=0;
-      return;
-    }
-    if(time>=this.nextBreath&&distance>=dt*.27){
+    if(time>=this.nextBreath){
       this.queueBreath(time);
     }
     if(this.queuedIndex===this.queued.length||this.queued[this.queuedIndex].at>time)return;

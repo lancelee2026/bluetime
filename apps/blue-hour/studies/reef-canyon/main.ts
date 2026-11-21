@@ -28,6 +28,7 @@ type TouchAction = 'starting' | 'looking' | 'swimming';
 let pointer: number | null = null;
 let touchAction: TouchAction = 'starting', px = 0, py = 0, moved = 0, turnAt = -1;
 let thrust = 0, slide = 0, lift = 0, guideUntil = -1, aimPitch = 0, slow = 0;
+let swimYaw=view.yaw, swimPitch=view.pitch, slideYaw=view.yaw;
 let lastIntent = performance.now();
 const clamp = (x:number,a:number,b:number)=>Math.min(b,Math.max(a,x));
 
@@ -73,21 +74,22 @@ function loop(now:number) {
   const lateral=(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0);
   const vertical=(keys.has('e')?1:0)-(keys.has('q')?1:0);
   const limit=keys.has('shift')?.47:1;
-  const ease=1-Math.exp(-dt*(forward?7:12));
+  if(forward){swimYaw=view.yaw;swimPitch=view.pitch;}
+  if(lateral)slideYaw=view.yaw;
+  const easing=(pressed:number,response:number)=>1-Math.exp(-dt*(pressed?response:2.9));
 
-  thrust+=(forward*limit-thrust)*ease;
-  slide+=(lateral*limit-slide)*ease;
-  lift+=(vertical-lift)*(1-Math.exp(-dt*9));
+  thrust+=(forward*limit-thrust)*easing(forward,7);
+  slide+=(lateral*limit-slide)*easing(lateral,7);
+  lift+=(vertical-lift)*easing(vertical,9);
   if(!forward&&Math.abs(thrust)<.004)thrust=0;
   if(!lateral&&Math.abs(slide)<.004)slide=0;
   if(!vertical&&Math.abs(lift)<.004)lift=0;
 
-  const heading=Math.sin(view.yaw), north=Math.cos(view.yaw);
   const speed=view.pos[1]>=surface?1.42:2.13;
-  const run=thrust*Math.cos(view.pitch);
-  view.pos[0]+=(heading*run+north*slide)*dt*speed;
-  view.pos[2]+=(-north*run+heading*slide)*dt*speed;
-  view.pos[1]+=(thrust*Math.sin(view.pitch)*speed+lift*1.38)*dt;
+  const run=thrust*Math.cos(swimPitch);
+  view.pos[0]+=(Math.sin(swimYaw)*run+Math.cos(slideYaw)*slide)*dt*speed;
+  view.pos[2]+=(-Math.cos(swimYaw)*run+Math.sin(slideYaw)*slide)*dt*speed;
+  view.pos[1]+=(thrust*Math.sin(swimPitch)*speed+lift*1.38)*dt;
 
   renderer.advance(t,view);
   collide(view.pos,previous,surface+.22);
@@ -98,9 +100,9 @@ function loop(now:number) {
   if(draws%9===0)sound.setCurrent(travelled,Math.max(0,-waveOffset));
 
   renderer.aim(view);
-  const approach=guided?0:Math.max(travelled,Math.abs(thrust)*speed);
+  const approach=guided?0:forward||lateral||vertical?Math.max(travelled,Math.abs(thrust)*speed):travelled*.52;
   shore.update(t,dt,travelled,approach,turning);
-  renderer.render(view,t,view.pos[1]<surface-4.1,true);
+  renderer.render(view,t,waveOffset<-.52,true);
   if(t>4&&raw<.5) {
     slow=raw>.075?slow+raw:Math.max(0,slow-.14);
     if(slow>2&&renderer.quality>0){renderer.setQuality(0);slow=0;}
@@ -137,6 +139,8 @@ function loop(now:number) {
   dataset.escape=escape?[escape.id,escape.kind,escape.x,escape.y,escape.z,escape.pitch,escape.gape].join(','):'';
   dataset.captureTarget=renderer.shallow.target?.id??'';
   dataset.sediment=String(renderer.shallow.sedimentBursts);
+  dataset.catchBeds=String(renderer.shallow.activeBeds);
+  dataset.roamingCrabs=String(renderer.shallow.roamingCrabs);
   dataset.wildlifeTop=String(renderer.maxWildlifeHeight);
   dataset.octopus=String(renderer.octopus.active);
   dataset.diverBreaths=String(renderer.diverBreaths);

@@ -21,8 +21,6 @@ import {bedTile, OceanTiles, sectorPlants, shallowSite, shoreEntry, type Habitat
 import {turtleArt,fishArt} from './assets';
 import { atmosphere, surfaceHeight, surfaceWaves } from './surface-view';
 declare const REEF_TEXTURE_ASSETS: Record<string,string>|undefined;
-declare const REEF_SAND_TRIAL:boolean|undefined;
-const sandTrial=typeof REEF_SAND_TRIAL!=='undefined'&&REEF_SAND_TRIAL;
 declare const REEF_CROP_KELP_ATLAS: boolean|undefined;
 const textureAssets=typeof REEF_TEXTURE_ASSETS==='undefined'?{}:REEF_TEXTURE_ASSETS;
 const kelpAtlasScale=typeof REEF_CROP_KELP_ATLAS!=='undefined'&&REEF_CROP_KELP_ATLAS?2:1;
@@ -127,11 +125,11 @@ export class CanyonRenderer{
   const crabMaterial=this.material(0xffffff,.61);
   this.shallow=new ShallowLife(this.underwaterScene,crab,crabMaterial,liveShell,bottomMat,this.material(0xb29471,.66),this.sediment);
   this.underwaterScene.add(this.sediment.mesh);
-  const octopusSkin=this.material(0xffffff,.57);
+  const octopusSkin=this.material(0xffffff,.77);
   octopusSkin.vertexColors=true;
-  chromatophores(octopusSkin);
-  this.octopus=new ReefOctopus(this.underwaterScene,octopusSkin,this.material(0xb89478,.68),this.material(0x1b100d,.31),
-    this.material(0xb07534,.52));
+  this.octopus=new ReefOctopus(this.underwaterScene,octopusSkin,this.material(0xb9937e,.78),this.material(0x1b100d,.39),
+    this.material(0x977246,.58));
+  chromatophores(octopusSkin,this.octopus.camouflage);
   this.geometries.push(...this.octopus.geometries);
   this.geometries.push(crab,liveShell,this.sediment.mesh.geometry);
   this.materials.push(this.sediment.mesh.material);
@@ -191,17 +189,18 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
    s.fragmentShader=s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float ao;')
     .replace('#include <map_fragment>',sand?`
      vec2 xz=oceanWorld.xz;
-     float channel=texture2D(uDetail,xz*.017).z;
-     float gravelCover=smoothstep(.43,.64,channel+texture2D(uDetail,xz*.045).z*.26-.11);
-     vec2 sandUV=mat2(.77,-.64,.64,.77)*xz*1.27;
-     ${sandTrial?`vec2 grit=sandUV*2.;
-     vec2 warp=(texture2D(uDetail,xz*.09).rg-.5)*.17;
-     vec3 sandPhoto=mix(texture2D(uSand,grit+warp).rgb,
-       texture2D(uSand,mat2(.6,-.8,.8,.6)*grit-warp+.52).rgb,
-       smoothstep(.29,.72,texture2D(uDetail,xz*.17).b));`:'vec3 sandPhoto=texture2D(uSand,sandUV).rgb;'}
-     vec2 sandRelief=texture2D(uSandRelief,sandUV).rg;
+     vec3 bed=texture2D(uDetail,xz*.052+vec2(.23,.35)).rgb;
+     vec3 shoal=texture2D(uDetail,mat2(.79,-.61,.61,.79)*xz*.118+vec2(.70,.11)).rgb;
+     float channel=bed.z*.61+shoal.z*.39;
+     float gravelCover=smoothstep(.48,.69,channel+(bed.r-.5)*.18);
+     vec2 warp=(bed.rg-.5)*1.16+(shoal.rg-.5)*.46;
+     vec2 sandUV=mat2(.77,-.64,.64,.77)*(xz+warp)*1.24;
+     vec2 sandBroad=mat2(.38,.925,-.925,.38)*(xz-warp)*.52+vec2(.41,.18);
+     float spread=.22+.68*smoothstep(.34,.69,bed.g*.64+shoal.r*.36);
+     vec3 sandPhoto=mix(texture2D(uSand,sandBroad).rgb,texture2D(uSand,sandUV).rgb,spread);
+     vec2 sandRelief=mix(texture2D(uSandRelief,sandBroad).rg,texture2D(uSandRelief,sandUV).rg,spread);
      vec3 rubble=texture2D(uGravel,xz*.87).rgb;
-     float phase=xz.x*13.+xz.y*4.1+1.7*sin(xz.y*.81+xz.x*.22)+channel*6.;
+     float phase=xz.x*11.+xz.y*5.1+2.2*bed.r+2.3*shoal.g;
      float rip=pow(.5+.5*sin(phase),1.7);
      float surfHeight=rip*.009*(1.-gravelCover*.7)+sandRelief.r*.019+dot(rubble,vec3(.333))*.018*gravelCover;
      vec3 sandColor=mix(vec3(.89,.82,.68),vec3(1.1,1.02,.87),channel);

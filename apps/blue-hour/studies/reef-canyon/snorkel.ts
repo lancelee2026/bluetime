@@ -88,7 +88,12 @@ export class ShoreCatch {
     const counts = this.counts;
     const goals = this.log.rule.goals;
     const tally = (kind:CatchKind)=>names[kind]+' '+counts[kind]+'/'+goals[kind];
-    if(this.log.task==='split')return counts.crab<goals.crab?'西侧礁脚　'+tally('crab'):'东侧海草　'+tally('scallop');
+    if(this.log.task==='split'){
+      const atShore=Math.hypot(this.view.pos[0]-shallowSite.x,this.view.pos[2]-shallowSite.z)<10;
+      return counts.crab<goals.crab
+        ?(atShore?'西侧礁脚　':'先捞　')+tally('crab')
+        :(atShore?'东侧海草　':'再捞　')+tally('scallop');
+    }
     if(this.log.task==='single')return '上浮前捞齐　'+tally('scallop');
     if(this.log.task==='trail')return '追受惊的'+tally('crab');
     if(this.quietFailure)return this.quietFailure==='startled'?'惊动了生物，浮出水面再试':'浮出水面换气后再试';
@@ -151,10 +156,10 @@ export class ShoreCatch {
   update(t:number,dt:number,speed:number,wake:number,turning:boolean) {
     this.time = t;
     this.teachByMotion(t);
-    const near = Math.hypot(this.view.pos[0]-shallowSite.x,this.view.pos[2]-shallowSite.z) < 13;
+    const nearShore = Math.hypot(this.view.pos[0]-shallowSite.x,this.view.pos[2]-shallowSite.z) < 13;
     const under = this.view.pos[1] < shallowSite.waterline - .06;
-    if (near && (!this.log.assigned || this.log.finished) && t >= this.nextAt) this.newTask(t);
-    this.strip.hidden = !near;
+    if ((nearShore||under) && (!this.log.assigned || this.log.finished) && t >= this.nextAt) this.newTask(t);
+    this.strip.hidden = !(nearShore||under);
     if (under && !this.submersed) {
       this.submersed = true;
       this.startAttempt();
@@ -164,7 +169,7 @@ export class ShoreCatch {
       this.startAttempt();
     }
     const quiet=this.log.task==='quiet' && !this.log.finished && this.submersed;
-    const clocked=quiet && !this.quietFailure && (this.attempt>0 || (near && (this.pending.length>0 || wake>.24)));
+    const clocked=quiet && !this.quietFailure && (this.attempt>0 || (this.life.nearCatchBed && (this.pending.length>0 || wake>.24)));
     const limit=gauge+(this.log.bonuses.endurance?4:0);
     if(clocked){
       this.attempt+=dt;

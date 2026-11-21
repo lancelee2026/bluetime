@@ -42,25 +42,29 @@ try {
     }
     await touch('touchEnd');
     await page.evaluate(()=>{window.phase='release';});
-    await page.waitForTimeout(560);
+    await page.waitForTimeout(1700);
     const samples=await page.evaluate(()=>window.motion);
-    const speed=(phase)=>{
-      const selected=samples.filter(frame=>frame.phase===phase);
+    const speed=(phase,min=0,max=Infinity)=>{
+      const frames=samples.filter(frame=>frame.phase===phase);
+      const selected=frames.filter(frame=>frame.time-frames[0].time>=min&&frame.time-frames[0].time<=max);
       assert(selected.length>5);
       const rates=selected.slice(1).map((sample,i)=>{
         const prior=selected[i];
         return Math.hypot(...sample.pos.map((n,k)=>n-prior.pos[k]))/(sample.time-prior.time);
       }).sort((a,b)=>a-b);
-      return {median:rates[Math.floor(rates.length/2)],yaw:selected.at(-1).yaw};
+      return {median:rates[Math.floor(rates.length/2)],yaw:selected.at(-1).yaw,pos:selected.at(-1).pos,start:selected[0].pos};
     };
-    const straight=speed('straight'),turn=speed('turn'),release=speed('release');
+    const straight=speed('straight'),turn=speed('turn'),release=speed('release',0,.24),settled=speed('release',1.13);
+    const distance=Math.hypot(...settled.pos.map((coord,i)=>coord-release.start[i]));
     assert(turn.yaw-straight.yaw>.46,'the held drag must change direction');
     if(!file){
       assert(turn.median>straight.median*.80,'steering while held must keep forward speed');
-      assert(release.median<straight.median*.4,'releasing the finger must still coast and stop');
+      assert(release.median>straight.median*.55,'release starts with most of the swim velocity');
+      assert(distance>.42&&distance<.88,'release glides about half a meter before stopping: '+distance);
+      assert(settled.median<.11,'drag slows the released swimmer to a stop');
     }
     console.log(JSON.stringify({edition:file?'before':'after',straight:straight.median,turn:turn.median,
-      release:release.median,yaw:turn.yaw-straight.yaw}));
+      release:release.median,settled:settled.median,glideMeters:distance,yaw:turn.yaw-straight.yaw}));
     await page.close();
   }
 }finally {await browser.close();}

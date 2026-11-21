@@ -49,7 +49,9 @@ for(const [directory,names] of groups)for(const name of names){
   }else if(Object.hasOwn(profiles,name)){
     const target=name.replace(/\.[^.]+$/,'.webp');
     textureAssets[name]=target;
-    encodes.push([source,resolve(textureDir,target),profiles[name]]);
+    // The hull scan contributes color patches. Separate full-resolution timber retains its grain and relief.
+    const maxEdge=name==='wreck-color.jpg'?1024:null;
+    encodes.push([source,resolve(textureDir,target),profiles[name],maxEdge]);
   }else{
     await copyFile(source,resolve(textureDir,name));
   }
@@ -78,7 +80,6 @@ await build({
   define:{
     REEF_TEXTURE_ASSETS:JSON.stringify(textureAssets),
     REEF_CROP_KELP_ATLAS:JSON.stringify(compact),
-    REEF_SAND_TRIAL:JSON.stringify(sandTrial),
   },
   plugins:compact?[await compactMeshes(here)]:[],
 });

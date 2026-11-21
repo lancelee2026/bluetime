@@ -35,7 +35,16 @@ const vec3 airSun=vec3(-.585058,.743008,-.325032);
 vec3 daylight(vec3 ray){
  float azimuth=atan(ray.x,-ray.z+.0000001)/6.283185307;
  float elevation=asin(clamp(ray.y,0.,1.))/1.570796327;
- return texture2D(uDaylight,vec2(fract(azimuth+.764508),clamp(1.-elevation,.002,.998))).rgb;
+ float awayFromSun=1.-smoothstep(.966,.998,dot(ray,airSun));
+ float altitude=smoothstep(.028,.21,ray.y)*(1.-smoothstep(.92,1.,ray.y));
+ float drift=(.038*sin(uOceanTime*.0064)+.007*sin(uOceanTime*.027))*awayFromSun*altitude;
+ float v=clamp(1.-elevation,.002,.998);
+ // Repeat in the sampler, and use a second chart at atan's discontinuity.
+ // Both lookups keep continuous mip derivatives in the chart used on screen.
+ float alternate=atan(-ray.x,ray.z+.0000001)/6.283185307+.5;
+ vec3 primarySky=texture2D(uDaylight,vec2(azimuth+.764508+drift,v)).rgb;
+ vec3 acrossSeam=texture2D(uDaylight,vec2(alternate+.764508+drift,v)).rgb;
+ return mix(primarySky,acrossSeam,smoothstep(.32,.42,abs(azimuth)));
 }
 
 vec3 openSea(vec3 eye,vec3 ray){
@@ -63,7 +72,7 @@ vec3 openSea(vec3 eye,vec3 ray){
  vec3 body=mix(vec3(.013,.116,.167),vec3(.022,.225,.272),smoothstep(.25,.83,low.b));
  vec3 water=mix(body,skylight,mix(.17,.97,fresnel))+vec3(1.4,1.14,.75)*gloss;
  water=mix(water,vec3(.82,.96,.98),foam*.84);
- vec3 horizon=daylight(normalize(vec3(ray.x,.008,ray.z)));
- return mix(water,horizon,smoothstep(38.,204.,distance));
+ vec3 horizon=daylight(normalize(vec3(ray.x,0.,ray.z)));
+ return mix(water,horizon,max(smoothstep(38.,204.,distance),smoothstep(-.007,0.,ray.y)));
 }
 `;
