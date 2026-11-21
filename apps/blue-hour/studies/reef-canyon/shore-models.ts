@@ -20,8 +20,8 @@ const facets = 10;
 
 // Joints and palm limits on the two asymmetric scan limbs, after shell scaling.
 const chelipeds=[
-  {side:1,shoulder:[.151,.224,-.144],wrist:[.278,.219,-.161],palmEnd:.122},
-  {side:-1,shoulder:[-.154,.212,-.132],wrist:[-.282,.199,-.149],palmEnd:.109},
+  {side:1,shoulder:[.151,.224,-.144],elbow:[.223,.260,-.151],wrist:[.278,.219,-.161],palmEnd:.122},
+  {side:-1,shoulder:[-.154,.212,-.132],elbow:[-.226,.241,-.139],wrist:[-.282,.199,-.149],palmEnd:.109},
 ] as const;
 const clawRoll=new T.Vector3(0,0,1),clawYaw=new T.Vector3(0,1,0);
 
@@ -110,12 +110,15 @@ function animateClaws(geometry:TT.BufferGeometry, rig:ReturnType<typeof buildCla
   const positions=geometry.attributes.position as TT.BufferAttribute;
   const normals=geometry.attributes.normal as TT.BufferAttribute;
   const point=new T.Vector3(),normal=new T.Vector3();
-  const shoulderTurn=new T.Quaternion(),wristTurn=new T.Quaternion(),fingerTurn=new T.Quaternion();
+  const shoulderTurn=new T.Quaternion(),elbowTurn=new T.Quaternion();
+  const wristTurn=new T.Quaternion(),fingerTurn=new T.Quaternion();
   const localTurn=new T.Quaternion(),palmTurn=new T.Quaternion();
   const aim=new T.Vector3(),raisedLocal=new T.Vector3();
-  const inverseBody=new T.Quaternion(),inverseShoulder=new T.Quaternion();
+  const inverseBody=new T.Quaternion(),inverseArm=new T.Quaternion();
   const drawn=new Set(geometry.index!.array);
-  const claws=chelipeds.map(({side,shoulder,wrist},index)=>{
+  const claws=chelipeds.map(({side,shoulder,elbow,wrist},index)=>{
+    const elbowPivot=new T.Vector3(...elbow);
+    const forearmAxis=new T.Vector3(...wrist).sub(elbowPivot).normalize();
     const vertices=[];
     for(const i of drawn){
       const x=positions.getX(i),y=positions.getY(i),z=positions.getZ(i);
@@ -123,10 +126,13 @@ function animateClaws(geometry:TT.BufferGeometry, rig:ReturnType<typeof buildCla
       if(part?part.side!==side:lateral<.149)continue;
       const arm=part?1:smooth(lateral,.149,.205)*(1-smooth(z,-.086,-.047));
       if(arm<.001)continue;
-      vertices.push({i,arm,hand:!!part,moving:part?.moving??false,
+      const along=(x-elbow[0])*forearmAxis.x+(y-elbow[1])*forearmAxis.y+(z-elbow[2])*forearmAxis.z;
+      // Keep the scan continuous at the shoulder socket and the elbow crease.
+      const forearm=part?1:arm*smooth(along,-.020,.023);
+      vertices.push({i,arm,forearm,hand:!!part,moving:part?.moving??false,
         p:new T.Vector3(x,y,z),n:new T.Vector3().fromBufferAttribute(normals,i)});
     }
-    return {side,shoulder:new T.Vector3(...shoulder),wrist:new T.Vector3(...wrist),
+    return {side,shoulder:new T.Vector3(...shoulder),elbowPivot,wrist:new T.Vector3(...wrist),
       hinge:rig.hinges[index],hingeAxis:new T.Vector3(.68,0,-side*.73).normalize(),
       scanAim:new T.Vector3(-side*.109,-.191,.009).normalize(),
       tuckedAim:new T.Vector3(-side*.89,-.45,-.06),
@@ -143,16 +149,20 @@ function animateClaws(geometry:TT.BufferGeometry, rig:ReturnType<typeof buildCla
   };
   return (time:number,walking:number,defense:number,bodyRotation:TT.Quaternion)=>{
     inverseBody.copy(bodyRotation).invert();
-    for(const {side,shoulder,wrist,hinge,hingeAxis,scanAim,tuckedAim,forwardAim,raisedAim,vertices} of claws){
+    for(const {side,shoulder,elbowPivot,wrist,hinge,hingeAxis,scanAim,tuckedAim,forwardAim,raisedAim,vertices} of claws){
       const sway=Math.sin(time*6.8+side*1.3)*.026*walking;
       const lift=side>0?smooth(defense,0,.96):smooth(defense,.055,1);
       const bend=1-lift;
-      shoulderTurn.setFromAxisAngle(clawRoll,side*(.04+.24*lift));
-      shoulderTurn.premultiply(palmTurn.setFromAxisAngle(clawYaw,side*.34*lift));
+      const shoulderLift=smooth(lift,0,.82);
+      const elbowBend=smooth(lift,.13,.94);
+      shoulderTurn.setFromAxisAngle(clawRoll,side*(.04+.40*shoulderLift));
+      shoulderTurn.premultiply(palmTurn.setFromAxisAngle(clawYaw,side*.19*shoulderLift));
+      elbowTurn.setFromAxisAngle(clawRoll,side*.43*elbowBend);
+      elbowTurn.premultiply(palmTurn.setFromAxisAngle(clawYaw,side*.44*elbowBend));
 
-      // Author the raised direction relative to the feet, then undo the shell and shoulder rotations.
-      raisedLocal.copy(raisedAim).applyQuaternion(inverseBody)
-        .applyQuaternion(inverseShoulder.copy(shoulderTurn).invert());
+      // Aim the raised pincers relative to the feet after the two arm joints have moved.
+      inverseArm.copy(shoulderTurn).multiply(elbowTurn).invert();
+      raisedLocal.copy(raisedAim).applyQuaternion(inverseBody).applyQuaternion(inverseArm);
       aim.copy(tuckedAim).multiplyScalar(bend*bend)
         .addScaledVector(forwardAim,2*lift*bend).addScaledVector(raisedLocal,lift*lift).normalize();
       wristTurn.setFromUnitVectors(scanAim,aim);
@@ -160,11 +170,12 @@ function animateClaws(geometry:TT.BufferGeometry, rig:ReturnType<typeof buildCla
       const reveal=smooth(lift,.42,.92);
       wristTurn.premultiply(palmTurn.setFromAxisAngle(aim,-side*.84*reveal+sway));
       fingerTurn.setFromAxisAngle(hingeAxis,.45*smooth(lift,.51,.96));
-      for(const {i,arm,hand,moving,p,n} of vertices){
+      for(const {i,arm,forearm,hand,moving,p,n} of vertices){
         point.copy(p);normal.copy(n);
         if(moving)rotate(hinge,fingerTurn);
         // Only rotate across each joint. Blending positions shrinks the palm during large turns.
         if(hand)rotate(wrist,wristTurn);
+        if(forearm>.001)rotate(elbowPivot,forearm===1?elbowTurn:localTurn.identity().slerp(elbowTurn,forearm));
         if(arm>.001)rotate(shoulder,arm===1?shoulderTurn:localTurn.identity().slerp(shoulderTurn,arm));
         positions.setXYZ(i,point.x,point.y,point.z);
         normals.setXYZ(i,normal.x,normal.y,normal.z);

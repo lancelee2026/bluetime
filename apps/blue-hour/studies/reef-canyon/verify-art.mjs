@@ -609,6 +609,7 @@ try{
   await page.goto(origin.href);
   await page.waitForFunction(()=>document.body.dataset.ready==='true');
   if(crabClaws){
+    const armMotion=[];
     for(const [name,angle,elevation] of [['front',.16,.53],['side',Math.PI/2,.34],['high',.1,1.46]]){
       const renderPose=async (label,gape)=>{
         const pose=await page.evaluate(([angle,elevation,gape])=>window.__inspectClaws(angle,gape,elevation),[angle,elevation,gape]);
@@ -631,6 +632,27 @@ try{
           }
         }
       }
+      if(name==='front'){
+        const subtract=(a,b)=>a.map((value,axis)=>value-b[axis]);
+        const mean=points=>points[0].map((_,axis)=>points.reduce((sum,p)=>sum+p[axis],0)/points.length);
+        for(const [side,shoulder,elbow,palm] of [
+          [1,[.151,.224,-.144],[.223,.260,-.151],4],
+          [-1,[-.154,.212,-.132],[-.226,.241,-.139],5],
+        ]){
+          const elbowPatch=rest.skin.map((p,i)=>({i,gap:distance(p,elbow)}))
+            .sort((a,b)=>a.gap-b.gap).slice(0,6).map(v=>v.i);
+          const measure=pose=>{
+            const elbowCenter=mean(elbowPatch.map(i=>pose.skin[i]));
+            const wristCenter=mean(pose.fingers.slice(palm*count,palm*count+16));
+            const upper=subtract(elbowCenter,shoulder),lower=subtract(wristCenter,elbowCenter);
+            const heading=segment=>Math.atan2(-segment[2],side*segment[0]);
+            const elbowTurn=heading(lower)-heading(upper);
+            return {upper,lower,elbowTurn};
+          };
+          const closed=measure(rest),half=measure(frames[0]),open=measure(raised);
+          armMotion.push({side,closed,half,open});
+        }
+      }
       const jointDirection=(pose,start)=>pose.fingers[start+count-1].map((value,axis)=>value-pose.fingers[start][axis]);
       for(const start of [0,2*count]){
         for(const pose of frames.slice(0,-1)){
@@ -643,6 +665,11 @@ try{
     }
     const reach=await page.evaluate(()=>window.__clawReach());
     await writeFile(resolve(evidence,'claw-reach.json'),JSON.stringify(reach,null,2));
+    await writeFile(resolve(evidence,'claw-arm-motion.json'),JSON.stringify(armMotion,null,2));
+    assert(armMotion.length===2&&armMotion.every(({closed,half,open})=>
+      half.upper[1]-closed.upper[1]>.010&&open.upper[1]-closed.upper[1]>.018&&
+      closed.lower[2]-open.lower[2]>.018&&open.elbowTurn-closed.elbowTurn>.18),
+      'the near arm lifts at the shoulder and the far arm bends independently at the elbow');
     const raised=reach.filter(pose=>pose.defense>=.8);
     assert(raised.every(pose=>pose.lead>.03&&pose.forward>.045&&pose.rise>.035),
       'raised tips stay ahead of the mouth and point forward even when the shell pitches up');
