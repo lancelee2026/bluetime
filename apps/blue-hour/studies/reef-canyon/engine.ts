@@ -259,6 +259,7 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
      float naturalRoughness=mix(.65,.96,relief.g)-biofilm*.08;
     `)
     .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=naturalRoughness;')
+    .replace('sunlightFocus(footprint,depth,uOceanTime)*','sunlightFocus(footprint,depth,uOceanTime)*'+(sand?'1.18*':''))
     .replace('#include <normal_fragment_maps>','normal=perturbNormalArb(-vViewPosition,normal,vec2(dFdx(surfHeight),dFdy(surfHeight)),faceDirection);')
     .replace('#include <aomap_fragment>','#include <aomap_fragment>\nreflectedLight.indirectDiffuse*=ao;');
   };

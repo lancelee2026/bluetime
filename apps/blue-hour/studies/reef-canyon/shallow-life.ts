@@ -27,6 +27,7 @@ type Animal = {
   duration: number;
   gait: number;
   alerted: boolean;
+  startleArmed: boolean;
   origin: TT.Vector3;
   from: TT.Vector3;
   to: TT.Vector3;
@@ -68,6 +69,7 @@ const reefOffsets: ReadonlyArray<readonly [CatchKind,number,number]> = [
 const reliefOffsets: ReadonlyArray<readonly [number,number]> = [[0,0],[1.6,.15],[-1.4,-.9],[.3,2.6],
   [-.7,-2.8],[3.4,1.4],[-3.2,2.1],[-3.1,-3.2]];
 const wakeRange=23, unloadRange=30;
+const crabWarning=.24, crabRun=1.85, crabRecovery=3.6;
 
 export class ShallowLife {
   readonly group = new T.Group();
@@ -104,7 +106,7 @@ export class ShallowLife {
       const group=new T.Group(), origin=new T.Vector3();
       const animal:Animal={id:'',kind,group,origin,from:new T.Vector3(),to:new T.Vector3(),
         start:-9,until:-9,collected:false,restYaw:0,size:1,moveYaw:0,baseYaw:0,lastPose:-1,
-        fleeing:false,walking:false,alerted:false,leaveAt:0,duration:1,gait:0};
+        fleeing:false,walking:false,alerted:false,startleArmed:true,leaveAt:0,duration:1,gait:0};
       if(kind==='crab'){
         const rig=rigCrab(crab,crabMaterial);
         this.geometries.push(...rig.geometries);
@@ -135,6 +137,7 @@ export class ShallowLife {
     animal.lastPose=-1;
     animal.gait=0;
     animal.alerted=animal.fleeing=animal.walking=false;
+    animal.startleArmed=true;
     animal.collected=this.claimed.has(id);
     animal.collectedAt=undefined;
     animal.appearingAt=undefined;
@@ -206,6 +209,7 @@ export class ShallowLife {
         animal.stride?.(0, 0, 1);
         animal.shell?.(0, .018);
         animal.alerted = animal.fleeing = animal.walking = false;
+        animal.startleArmed = true;
         animal.leaveAt=(time??0)+(animal.id==='c1'?11:2+Math.random()*4);
         animal.gait=0;
       }
@@ -256,7 +260,7 @@ export class ShallowLife {
       if(crab&&!animal.walking&&!animal.fleeing&&time>animal.leaveAt&&time>animal.until)
         this.wander(animal,time);
       const elapsed = time - animal.start;
-      const warning = crab && animal.fleeing ? .29 : 0;
+      const warning = crab && animal.fleeing ? crabWarning : 0;
       const progress = T.MathUtils.clamp((elapsed-warning) / animal.duration,0,1);
       const moving = (animal.walking||animal.fleeing) && progress < 1;
       const fleeing = moving && animal.fleeing;
@@ -270,7 +274,9 @@ export class ShallowLife {
       }else if(animal.fleeing){
         const stroke=elapsed*3.5;
         const pulse=progress+Math.sin(stroke*Math.PI*2)*.019*Math.sin(progress*Math.PI);
-        p.lerpVectors(animal.from,animal.to,crab?1-(1-progress)**2:pulse);
+        // Accelerate into the sideways run, then ease out over the longer second half.
+        const run=progress*progress*(6-8*progress+3*progress*progress);
+        p.lerpVectors(animal.from,animal.to,crab?run:pulse);
       }
       const lift=!crab&&fleeing?Math.sin(progress*Math.PI)**1.4*.47:0;
       p.y=floorAt(p.x,p.z)+lift;
@@ -280,12 +286,13 @@ export class ShallowLife {
       }
       const distance = Math.hypot(x-p.x,y-p.y-.12,z-p.z);
       const defense=crab&&fleeing
-        ? T.MathUtils.smoothstep(elapsed,0,.16)*(1-T.MathUtils.smoothstep(elapsed,.24,.62)) : 0;
+        ? T.MathUtils.smoothstep(elapsed,0,.22)*(1-T.MathUtils.smootherstep(progress,.39,.99)) : 0;
+      if(crab&&!fleeing&&distance>2.22)animal.startleArmed=true;
       if (animal.stride && distance < 8 && time-animal.lastPose > (moving ? .026 : .055)) {
         const dt=Math.min(.12,time-Math.max(0,animal.lastPose));
         animal.lastPose = time;
-        const showing=fleeing&&elapsed<warning;
-        const effort=fleeing&&!showing?.90-.32*progress:animal.walking?.32+.38*Math.sin(progress*Math.PI):.055;
+        const running=T.MathUtils.smoothstep(progress,0,.23)*(1-T.MathUtils.smoothstep(progress,.47,1));
+        const effort=fleeing?.055+.85*running:animal.walking?.32+.38*Math.sin(progress*Math.PI):.055;
         animal.gait+=dt*(.41+effort*.79);
         const yaw=animal.group.rotation.y, scale=animal.size, c=Math.cos(yaw)*scale, s=Math.sin(yaw)*scale;
         animal.stride(animal.gait+animal.restYaw,effort,
@@ -316,7 +323,7 @@ export class ShallowLife {
       if (!seen && distance > 1.7) continue;
       const point: [number, number, number] = [p.x, p.y+.13, p.z];
       if (blocksCaptureView(view.pos, point)) continue;
-      if (!fleeing && time > animal.until && distance < (crab ? 1.72 : 1.58)
+      if (!fleeing && (!crab||animal.startleArmed) && time > animal.until && distance < (crab ? 1.72 : 1.58)
         && (speed > (crab && reward ? 1.32 : .94) || distance < .89)) {
         this.flee(animal, x, z, time, crab);
         continue;
@@ -375,9 +382,10 @@ export class ShallowLife {
         animal.moveYaw = -heading+side;
       } else animal.moveYaw = Math.atan2(p.x-nx,p.z-nz);
       animal.start = time;
-      animal.duration=crab?1.19:1.58;
+      animal.duration=crab?crabRun:1.58;
       animal.walking=false;
-      animal.until = time + (crab?1.65:2.04);
+      animal.until = time + (crab?crabRecovery:2.04);
+      animal.startleArmed=false;
       animal.fleeing = animal.alerted = true;
       this.sediment.disturb(this.origin.set(p.x,floorAt(p.x,p.z)+.075,p.z),time,crab?30:24,heading+Math.PI);
       this.escapes++;

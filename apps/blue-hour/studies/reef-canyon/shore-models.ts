@@ -18,59 +18,120 @@ const segments = [
 ] as const;
 const facets = 10;
 
-// Landmarks on the two asymmetric chelipeds in the scan, after shell scaling.
+// Joints and palm limits on the two asymmetric scan limbs, after shell scaling.
 const chelipeds=[
-  {side:1,wrist:[.207,.245,-.143],hinge:[.216,.165,-.186],edge:-.149},
-  {side:-1,wrist:[-.214,.231,-.139],hinge:[-.227,.147,-.179],edge:-.144},
+  {side:1,shoulder:[.151,.224,-.144],wrist:[.278,.219,-.161],palmEnd:.122},
+  {side:-1,shoulder:[-.154,.212,-.132],wrist:[-.282,.199,-.149],palmEnd:.109},
 ] as const;
-const clawRoll=new T.Vector3(0,0,1),clawYaw=new T.Vector3(0,1,0),fingerAxis=new T.Vector3(1,0,0);
+const clawRoll=new T.Vector3(0,0,1);
 
-function animateClaws(geometry:TT.BufferGeometry){
+function buildClawFingers(geometry:TT.BufferGeometry){
+  const points=Array.from(geometry.attributes.position.array);
+  const uv=Array.from(geometry.attributes.uv.array);
+  const colors=new Array(points.length).fill(1);
+  const indices=Array.from(geometry.index!.array);
+  const fingers=new Map<number,{side:number;moving:boolean}>();
+  const hinges=[];
+  const sections=13, sides=12;
+
+  for(const {side,palmEnd} of chelipeds){
+    const hinge=new T.Vector3(side*.256,palmEnd+.033,-.174);
+    hinges.push(hinge);
+    for(const moving of [false,true]){
+      const reach=moving?.093:.117;
+      const z=moving?-.174:-.130;
+      const base=moving?.257:.254;
+      const path=new T.CatmullRomCurve3([
+        new T.Vector3(side*(base+.012),palmEnd+.044,z),
+        new T.Vector3(side*(base-.028),palmEnd-reach*.20,z+(moving?-.009:.008)),
+        new T.Vector3(side*(base-.064),palmEnd-reach*.63,z+(moving?-.008:.009)),
+        new T.Vector3(side*(base-(moving?.087:.094)),palmEnd-reach,z+(moving?.008:-.020)),
+      ]);
+      const start=points.length/3;
+      const sidesY=path.computeFrenetFrames(sections,false);
+      const vertex=new T.Vector3();
+      for(let ring=0;ring<=sections;ring++){
+        const t=ring/sections,center=path.getPointAt(t);
+        const radius=(moving?.023:.029)*(.85+.20*Math.sin(Math.PI*t))*(1-.965*t**1.36);
+        for(let j=0;j<sides;j++){
+          const angle=j/sides*Math.PI*2;
+          const rib=1+.037*Math.sin(22*t+2*Math.cos(angle));
+          vertex.copy(center)
+            .addScaledVector(sidesY.normals[ring],Math.cos(angle)*radius*rib)
+            .addScaledVector(sidesY.binormals[ring],Math.sin(angle)*radius*.78);
+          points.push(vertex.x,vertex.y,vertex.z);
+          uv.push(.349+.006*Math.cos(angle)-t*.005,.494+.0025*Math.sin(angle));
+          const enamel=.94+.37*smooth(t,.10,.87);
+          colors.push(enamel,enamel*1.03,enamel*1.08);
+          fingers.set(start+ring*sides+j,{side,moving});
+          if(ring===sections)continue;
+          const a=start+ring*sides+j,b=a-j+(j+1)%sides;
+          indices.push(a,b,a+sides,b,b+sides,a+sides);
+        }
+      }
+      // Close both tips and the hidden roots without adding a seam along the side.
+      for(const ring of [0,sections]){
+        const a=start+ring*sides;
+        for(let j=1;j<sides-1;j++)
+          indices.push(a,a+j+(ring===0?1:0),a+j+(ring===0?0:1));
+      }
+    }
+  }
+  geometry.setAttribute('position',new T.Float32BufferAttribute(points,3));
+  geometry.deleteAttribute('normal');
+  geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  geometry.setIndex(indices);
+  return {fingers,hinges};
+}
+
+function animateClaws(geometry:TT.BufferGeometry, rig:ReturnType<typeof buildClawFingers>){
   const positions=geometry.attributes.position as TT.BufferAttribute;
   const normals=geometry.attributes.normal as TT.BufferAttribute;
-  const point=new T.Vector3(),normal=new T.Vector3(),root=new T.Vector3(),tip=new T.Vector3();
-  const palm=new T.Quaternion(),steer=new T.Quaternion(),finger=new T.Quaternion();
+  const point=new T.Vector3(),normal=new T.Vector3();
+  const shoulderTurn=new T.Quaternion(),wristTurn=new T.Quaternion(),fingerTurn=new T.Quaternion();
+  const localTurn=new T.Quaternion();
   const drawn=new Set(geometry.index!.array);
-  const claws=chelipeds.map(({side,wrist,hinge,edge})=>{
+  const claws=chelipeds.map(({side,shoulder,wrist},index)=>{
     const vertices=[];
     for(const i of drawn){
       const x=positions.getX(i),y=positions.getY(i),z=positions.getZ(i);
-      const lateral=x*side;
-      const weight=smooth(lateral,.116,.195)*(1-smooth(z,-.102,-.053));
-      if(weight<.001)continue;
-      // The forward finger originates in front of the fixed finger at the scan's hinge.
-      const dactyl=(1-smooth(y,hinge[1]-.016,hinge[1]+.028))
-        *(1-smooth(z,(edge-.024)+(lateral-.20)*.40,edge+(lateral-.20)*.40));
-      vertices.push({i,weight,dactyl,p:new T.Vector3(x,y,z),n:new T.Vector3().fromBufferAttribute(normals,i)});
+      const lateral=x*side, finger=rig.fingers.get(i);
+      if(finger?finger.side!==side:lateral<.149)continue;
+      const arm=finger?1:smooth(lateral,.149,.205)*(1-smooth(z,-.086,-.047));
+      const wristPlane=lateral-Math.abs(wrist[0])+(wrist[1]-y)*1.25;
+      const hand=finger?1:smooth(wristPlane,-.026,.029)*(1-smooth(z,-.074,-.04));
+      if(Math.max(arm,hand)<.001)continue;
+      vertices.push({i,arm,hand,moving:finger?.moving??false,
+        p:new T.Vector3(x,y,z),n:new T.Vector3().fromBufferAttribute(normals,i)});
     }
-    return {side,wrist:new T.Vector3(...wrist),hinge:new T.Vector3(...hinge),vertices};
+    return {side,shoulder:new T.Vector3(...shoulder),wrist:new T.Vector3(...wrist),
+      hinge:rig.hinges[index],hingeAxis:new T.Vector3(.68,0,-side*.73).normalize(),vertices};
   });
   positions.setUsage(T.DynamicDrawUsage);
   normals.setUsage(T.DynamicDrawUsage);
-  geometry.boundingSphere=new T.Sphere(new T.Vector3(0,.16,-.07),.52);
+  geometry.boundingSphere=new T.Sphere(new T.Vector3(0,.16,-.07),.56);
 
+  const rotate=(pivot:TT.Vector3,turn:TT.Quaternion)=>{
+    point.sub(pivot).applyQuaternion(turn).add(pivot);
+    normal.applyQuaternion(turn);
+  };
   return (time:number,walking:number,defense:number)=>{
-    for(const {side,wrist,hinge,vertices} of claws){
-      const sway=Math.sin(time*6.8+side*1.3)*.041*walking;
-      const display=defense*(.95+side*.035);
-      // Extend the wrists first; then turn the palms out and lift the fingertips.
-      const opening=smooth(display,0,.72);
-      palm.setFromAxisAngle(clawRoll,-side*(.86+2.66*display+sway));
-      palm.premultiply(steer.setFromAxisAngle(fingerAxis,-.42*display));
-      palm.premultiply(steer.setFromAxisAngle(clawYaw,side*(-.16+.29*display)));
-      root.copy(wrist).add(tip.set(side*(.094*opening-.019),.006+.057*display,-.021-.039*display));
-      finger.setFromAxisAngle(fingerAxis,.65*display);
-      for(const {i,weight,dactyl,p,n} of vertices){
+    for(const {side,shoulder,wrist,hinge,hingeAxis,vertices} of claws){
+      const sway=Math.sin(time*6.8+side*1.3)*.026*walking;
+      const lift=smooth(defense,0,1);
+      const spread=side*(.04+.31*lift);
+      const roll=side*(-.62+3.35*lift+sway);
+      const gape=.49*smooth(defense,.28,.94);
+      shoulderTurn.setFromAxisAngle(clawRoll,spread);
+      wristTurn.setFromAxisAngle(clawRoll,roll);
+      fingerTurn.setFromAxisAngle(hingeAxis,gape);
+      for(const {i,arm,hand,moving,p,n} of vertices){
         point.copy(p);normal.copy(n);
-        if(dactyl>.001&&display>.001){
-          point.lerp(tip.copy(p).sub(hinge).applyQuaternion(finger).add(hinge),dactyl);
-          normal.lerp(tip.copy(n).applyQuaternion(finger),dactyl);
-        }
-        point.sub(wrist).applyQuaternion(palm).add(root).lerp(p,1-weight);
-        const elbow=4*weight*(1-weight)*opening;
-        point.x+=side*.017*elbow;
-        point.y-=.025*elbow;
-        normal.applyQuaternion(palm).lerp(n,1-weight).normalize();
+        if(moving)rotate(hinge,fingerTurn);
+        // Only rotate across each joint. Blending positions shrinks the palm during large turns.
+        if(hand>.001)rotate(wrist,hand===1?wristTurn:localTurn.setFromAxisAngle(clawRoll,roll*hand));
+        if(arm>.001)rotate(shoulder,arm===1?shoulderTurn:localTurn.setFromAxisAngle(clawRoll,spread*arm));
         positions.setXYZ(i,point.x,point.y,point.z);
         normals.setXYZ(i,normal.x,normal.y,normal.z);
       }
@@ -92,15 +153,26 @@ export function rigCrab(source: TT.BufferGeometry, material: TT.MeshStandardMate
       const lateral=Math.abs(shellPositions.getX(j));
       const rearEdge=.032-.126*smooth(lateral,.12,.205);
       const fusedLeg=.034*smooth(lateral,.10,.15)*(1-smooth(shellPositions.getY(j),.17,.26));
-      return shellPositions.getZ(j)<rearEdge-fusedLeg;
+      const y=shellPositions.getY(j)*.79-.006;
+      const joint=shellPositions.getX(j)>0?chelipeds[0]:chelipeds[1];
+      return shellPositions.getZ(j)<rearEdge-fusedLeg && (lateral<.149||y>=joint.palmEnd);
     });
     if(inShell)faces.push(...face);
   }
   carapace.setIndex(faces);
   for(let i=0;i<shellPositions.count;i++)shellPositions.setY(i,shellPositions.getY(i)*.79-.006);
-  carapace.setAttribute('color',new T.BufferAttribute(new Float32Array(shellPositions.count*3).fill(1),3));
+  const scanNormals=carapace.attributes.normal;
+  const clawRig=buildClawFingers(carapace);
   carapace.computeVertexNormals();
-  const poseClaws=animateClaws(carapace);
+  const normal=carapace.attributes.normal;
+  const scanNormal=new T.Vector3();
+  for(let i=0;i<scanNormals.count;i++){
+    scanNormal.fromBufferAttribute(scanNormals,i);
+    scanNormal.y/=.79;
+    scanNormal.normalize();
+    normal.setXYZ(i,scanNormal.x,scanNormal.y,scanNormal.z);
+  }
+  const poseClaws=animateClaws(carapace,clawRig);
   const body = new T.Mesh(carapace,material);
   body.castShadow=body.receiveShadow=true;
 

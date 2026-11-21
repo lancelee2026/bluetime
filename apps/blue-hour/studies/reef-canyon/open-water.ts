@@ -2,7 +2,7 @@ import * as T from 'three';
 import type * as TT from '../../node_modules/@types/three/index';
 
 export const tileSize = 32;
-export const floorStep = 2;
+export const floorStep = 1;
 const cells = tileSize / floorStep;
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
@@ -31,12 +31,12 @@ export function bedVertex(x: number, z: number) {
   const gravel = field(x * .28 - 6.2, z * .31 + 4.3);
   const ridge = Math.sin(x * .22 + z * .15 + 2.2 * dunes);
   const deep = -15.1 + (shelves - .5) * 6.5 + (dunes - .5) * 2.7
-    + (gravel - .5) * .62 + ridge * .44;
+    + (gravel - .5) * .46 + ridge * .44;
   const distance = Math.hypot(x-shallowSite.x, z-shallowSite.z);
   if (distance >= 20) return deep;
   const falloff = Math.max(0, (distance - 8.8) / 11.2);
-  const shelf = 5.94 + (dunes - .5) * .40 + (gravel - .5) * .31 + ridge * .10;
-  return mix(shelf, deep, falloff * falloff * (3 - 2 * falloff));
+  const shelf = 5.94 + (dunes - .5) * .40 + (gravel - .5) * .21 + ridge * .10;
+  return mix(shelf, deep, T.MathUtils.smootherstep(falloff, 0, 1));
 }
 
 export function bedHeight(x: number, z: number) {
@@ -51,13 +51,22 @@ export function bedHeight(x: number, z: number) {
 export function bedTile(tx: number, tz: number) {
   const p: number[] = [], n: number[] = [], ao: number[] = [], uv: number[] = [], indices: number[] = [];
   const normal = new T.Vector3(), stride = cells + 1;
+  // Sample a one-cell border too, so neighbors compute the same edge normals.
+  const haloSize = stride + 2;
+  const heights = new Float32Array(haloSize * haloSize);
+  const originX = tx * tileSize, originZ = (tz + 1) * tileSize;
+  for (let row = 0; row < haloSize; row++) {
+    for (let col = 0; col < haloSize; col++) {
+      heights[row * haloSize + col] = bedVertex(originX + (col - 1) * floorStep, originZ - (row - 1) * floorStep);
+    }
+  }
   for (let j = 0; j <= cells; j++) {
     for (let i = 0; i <= cells; i++) {
-      const x = tx * tileSize + i * floorStep, z = (tz + 1) * tileSize - j * floorStep;
-      const y = bedVertex(x, z);
-      p.push(x, y, z);
-      const dx = bedVertex(x - floorStep, z) - bedVertex(x + floorStep, z);
-      const dz = bedVertex(x, z - floorStep) - bedVertex(x, z + floorStep);
+      const x = originX + i * floorStep, z = originZ - j * floorStep;
+      const h = (j + 1) * haloSize + i + 1;
+      p.push(x, heights[h], z);
+      const dx = heights[h - 1] - heights[h + 1];
+      const dz = heights[h + haloSize] - heights[h - haloSize];
       normal.set(dx, 2 * floorStep, dz).normalize();
       n.push(normal.x, normal.y, normal.z);
       uv.push(x * .16, z * .16);

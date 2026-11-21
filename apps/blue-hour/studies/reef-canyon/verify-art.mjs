@@ -38,6 +38,7 @@ await mkdir(evidence,{recursive:true});
 const source=await readFile(resolve(here,'main.ts'),'utf8');
 const inspection=`
 import * as T from 'three';
+import {auditedModels} from './audited-models';
 import {blocksCaptureView,floorAt,rockField,rockSpecs} from './landscape';
 import {sectorPlants,shallowSite} from './open-water';
 import {firstEelBed} from './reef-discoveries';
@@ -229,9 +230,10 @@ import {surfaceHeight as waveAt} from './surface-view';
   renderer.render(view,4,false);
   const shell=group.children[0].children[0];
   const g=shell.geometry,positions=g.attributes.position;
-  return Array.from(new Set(g.index.array) as Set<number>).map(i=>[
-    positions.getX(i),positions.getY(i),positions.getZ(i),
-  ]);
+  const point=(i:number)=>[positions.getX(i),positions.getY(i),positions.getZ(i)];
+  const skin=Array.from(new Set(g.index.array) as Set<number>).map(point);
+  const fingers=Array.from({length:positions.count-auditedModels.crab.vertices},(_,i)=>point(auditedModels.crab.vertices+i));
+  return {skin,fingers};
 };
 (window as any).__crabStance=()=>{
   const animal=(renderer.shallow as any).animals[0];
@@ -293,6 +295,15 @@ import {surfaceHeight as waveAt} from './surface-view';
     for(let i=0;i<32;i++)support.push(set(i/96,.82,direction).supportMargin);
   set(0,0);
   return {rest,step,raised,minSupport:Math.min(...support)};
+};
+(window as any).__inspectBedCrest=(offset:number)=>{
+  paused=true;
+  const x=shallowSite.x+offset,z=shallowSite.z-12.1;
+  view.pos=[x,6.2,z];view.yaw=Math.PI-offset*.075;view.pitch=-.11;
+  document.querySelector<HTMLButtonElement>('#swim-guide')!.hidden=true;
+  for(let i=0;i<10;i++)renderer.advance(4,view);
+  renderer.render(view,4,false);
+  document.querySelector('#depth')!.textContent=(9-view.pos[1]).toFixed(1)+' m';
 };
 (window as any).__inspectBottomLight=(t0:number,deep:boolean)=>{
   paused=true;
@@ -573,18 +584,36 @@ try{
   await page.waitForFunction(()=>document.body.dataset.ready==='true');
   if(crabClaws){
     for(const [name,angle,elevation] of [['front',.16,.53],['side',1.27,.53],['high',.1,1.46]]){
-      const rest=await page.evaluate(([angle,elevation])=>window.__inspectClaws(angle,0,elevation),[angle,elevation]);
-      await page.screenshot({path:resolve(evidence,'tucked-'+name+'.png')});
-      const raised=await page.evaluate(([angle,elevation])=>window.__inspectClaws(angle,1,elevation),[angle,elevation]);
-      await page.screenshot({path:resolve(evidence,'raised-'+name+'.png')});
-      assert(rest.some((v,i)=>Math.abs(raised[i][1]-v[1])>.09),'the articulated claw lifts');
+      const renderPose=async (label,gape)=>{
+        const pose=await page.evaluate(([angle,elevation,gape])=>window.__inspectClaws(angle,gape,elevation),[angle,elevation,gape]);
+        await page.screenshot({path:resolve(evidence,label+'-'+name+'.png')});
+        return pose;
+      };
+      const rest=await renderPose('tucked',0),raised=await renderPose('raised',1);
+      const frames=name==='front' ? [await renderPose('opening',.45),await renderPose('half-open',.72),raised] : [raised];
+      assert(rest.skin.some((v,i)=>Math.abs(raised.skin[i][1]-v[1])>.09),'the articulated claw lifts');
       for(const side of [-1,1]){
         const edge=points=>Math.max(...points.map(([x])=>side*x));
-        assert(edge(raised)>edge(rest)+.05,'each raised claw extends outward by at least five centimeters at model scale');
+        assert(edge(raised.skin)>edge(rest.skin)+.05,'each raised claw extends outward by at least five centimeters at model scale');
       }
-      const center=rest.map((v,i)=>({v,i})).filter(({v})=>Math.abs(v[0])<.105&&v[1]>.19&&v[2]>-.142);
-      assert(center.length>40&&center.every(({v,i})=>v.every((axis,j)=>axis===raised[i][j])),
+      const center=rest.skin.map((v,i)=>({v,i})).filter(({v})=>Math.abs(v[0])<.105&&v[1]>.19&&v[2]>-.142);
+      assert(center.length>40&&center.every(({v,i})=>v.every((axis,j)=>axis===raised.skin[i][j])),
         'posing both claws leaves the central shell intact');
+      const count=rest.fingers.length/4;
+      assert(Number.isInteger(count)&&count>50);
+      const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+      for(const pose of frames){
+        for(let start=0;start<rest.fingers.length;start+=count){
+          for(let i=start+1;i<start+count;i++){
+            assert(Math.abs(distance(pose.fingers[start],pose.fingers[i])-
+              distance(rest.fingers[start],rest.fingers[i]))<1e-6,'finger length and cross section are rigid through the motion');
+          }
+        }
+      }
+      for(const start of [0,2*count]){
+        const tipGap=pose=>distance(pose.fingers[start+count-1],pose.fingers[start+2*count-1]);
+        assert(tipGap(raised)>tipGap(rest)+.018,'the tips actually separate when the claw opens');
+      }
     }
     assert.deepEqual(errors,[]);
     console.log('Rendered the tucked and raised claw poses from the front, side and above');
@@ -600,6 +629,10 @@ try{
       const depth=await page.evaluate(([time,deep])=>window.__inspectBottomLight(time,deep),[time,deep]);
       samples.push({name,depth});
       await page.screenshot({path:resolve(evidence,name+'.png')});
+    }
+    for(const offset of [-5,0,6]){
+      await page.evaluate(offset=>window.__inspectBedCrest(offset),offset);
+      await page.screenshot({path:resolve(evidence,'bed-crest-'+offset+'.png')});
     }
     const crab=await page.evaluate(()=>window.__crabStance());
     await writeFile(resolve(evidence,'shore-optics.json'),JSON.stringify({samples,crab},null,2));
@@ -760,7 +793,12 @@ try{
       if(kind==='crab'){
         const warning=flight.find(frame=>frame[4]>.90);
         assert(warning&&Math.hypot(warning[0]-a[0],warning[2]-a[2])<.035,'claws rise while the crab still holds its ground');
-        assert(flight.slice(-5).every(frame=>frame[4]<.02),'claws settle after the warning');
+        const travel=frame=>Math.hypot(frame[0]-a[0],frame[2]-a[2]);
+        assert(flight.some(frame=>travel(frame)>.76&&frame[4]>.87),'the crab keeps both claws raised through the run');
+        const settling=flight.filter(frame=>frame[4]>.12&&frame[4]<.86&&travel(frame)>.95);
+        assert(settling.length>=8&&settling.every((frame,i)=>i===0||frame[4]<=settling[i-1][4]+.001),
+          'the claws lower gradually during the deceleration');
+        assert(flight.slice(-5).every(frame=>frame[4]<.02),'the claws are tucked at the end of the run');
       }
       if(kind==='scallop'){
         const gapes=flight.map(frame=>frame[4]);

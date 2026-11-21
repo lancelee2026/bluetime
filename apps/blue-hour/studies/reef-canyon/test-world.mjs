@@ -29,8 +29,8 @@ for(const [cx,cz] of [[0,0],[5,-7],[-12,22],[89,-136]])for(let z=cz-2;z<=cz+2;z+
   habitatCoverage.minimumMeadowPatches=Math.min(habitatCoverage.minimumMeadowPatches,visible.filter(p=>p.kind==='seagrass').length);
 }
 assert(habitatCoverage.minimumKelp>0&&habitatCoverage.minimumCorals>0&&habitatCoverage.minimumMeadowPatches>0);
-for(const [x,z] of [[0,0],[-7,-9],[20,-50],[99,100]]){const a=world.bedTile(x,z),b=world.bedTile(x+1,z),c=world.bedTile(x,z-1),n=17;
-for(const key of ['position','normal']){const p=a.attributes[key],q=b.attributes[key],r=c.attributes[key];for(let i=0;i<n;i++){const vec=(a,i)=>[a.getX(i),a.getY(i),a.getZ(i)];assert.deepEqual(vec(p,i*n+16),vec(q,i*n));assert.deepEqual(vec(p,16*n+i),vec(r,i));}}
+for(const [x,z] of [[0,0],[-7,-9],[20,-50],[99,100]]){const a=world.bedTile(x,z),b=world.bedTile(x+1,z),c=world.bedTile(x,z-1),n=world.tileSize/world.floorStep+1,last=n-1;
+for(const key of ['position','normal']){const p=a.attributes[key],q=b.attributes[key],r=c.attributes[key];for(let i=0;i<n;i++){const vec=(a,i)=>[a.getX(i),a.getY(i),a.getZ(i)];assert.deepEqual(vec(p,i*n+last),vec(q,i*n));assert.deepEqual(vec(p,last*n+i),vec(r,i));}}
 for(const g of [a,b,c])g.dispose();}
 const position=[1.5,world.floorAt(1.5,17)+2.6,17],nearest=new T.Vector3(),p=new T.Vector3();let minimum=Infinity,samples=0,seed=2738,direction=[0,0,-1];const r=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
 for(let n=0;n<11000;n++){if(n%93===0)direction=[r()*2-1,r()*2-1,r()*2-1];const old=position.slice();for(let j=0;j<3;j++)position[j]+=direction[j]*.18;position[0]=Math.max(-31,Math.min(31,position[0]));position[2]=Math.max(-102,Math.min(23,position[2]));world.collide(position,old);assert(world.rockField(...position)>0,'random walk remains outside rock solids');if(n%61)continue;samples++;p.set(...position);for(const tri of faces){tri.closestPointToPoint(p,nearest);minimum=Math.min(minimum,p.distanceTo(nearest));}assert(minimum>.945,'actual independent triangle clearance '+minimum);}
