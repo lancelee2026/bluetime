@@ -25,88 +25,112 @@ const chelipeds=[
 ] as const;
 const clawRoll=new T.Vector3(0,0,1);
 
-function buildClawFingers(geometry:TT.BufferGeometry){
+function buildClaws(geometry:TT.BufferGeometry){
   const points=Array.from(geometry.attributes.position.array);
   const uv=Array.from(geometry.attributes.uv.array);
   const colors=new Array(points.length).fill(1);
   const indices=Array.from(geometry.index!.array);
-  const fingers=new Map<number,{side:number;moving:boolean}>();
-  const hinges=[];
-  const sections=13, sides=12;
+  const parts=new Map<number,{side:number;moving:boolean}>();
+  const hinges:TT.Vector3[]=[];
+  const sections=16, sides=16;
 
-  for(const {side,palmEnd} of chelipeds){
-    const hinge=new T.Vector3(side*.256,palmEnd+.033,-.174);
-    hinges.push(hinge);
-    for(const moving of [false,true]){
-      const reach=moving?.093:.117;
-      const z=moving?-.174:-.130;
-      const base=moving?.257:.254;
-      const path=new T.CatmullRomCurve3([
-        new T.Vector3(side*(base+.012),palmEnd+.044,z),
-        new T.Vector3(side*(base-.028),palmEnd-reach*.20,z+(moving?-.009:.008)),
-        new T.Vector3(side*(base-.064),palmEnd-reach*.63,z+(moving?-.008:.009)),
-        new T.Vector3(side*(base-(moving?.087:.094)),palmEnd-reach,z+(moving?.008:-.020)),
-      ]);
-      const start=points.length/3;
-      const sidesY=path.computeFrenetFrames(sections,false);
-      const vertex=new T.Vector3();
-      for(let ring=0;ring<=sections;ring++){
-        const t=ring/sections,center=path.getPointAt(t);
-        const radius=(moving?.023:.029)*(.85+.20*Math.sin(Math.PI*t))*(1-.965*t**1.36);
-        for(let j=0;j<sides;j++){
-          const angle=j/sides*Math.PI*2;
-          const rib=1+.037*Math.sin(22*t+2*Math.cos(angle));
-          vertex.copy(center)
-            .addScaledVector(sidesY.normals[ring],Math.cos(angle)*radius*rib)
-            .addScaledVector(sidesY.binormals[ring],Math.sin(angle)*radius*.78);
-          points.push(vertex.x,vertex.y,vertex.z);
+  const sculpt=(path:TT.CatmullRomCurve3,side:number,moving:boolean,palm:boolean)=>{
+    const start=points.length/3;
+    const frames=path.computeFrenetFrames(sections,false);
+    const vertex=new T.Vector3();
+    for(let ring=0;ring<=sections;ring++){
+      const t=ring/sections,center=path.getPointAt(t);
+      const palmWidth=.029+.022*Math.sin(Math.PI*t)**.76-.006*smooth(t,.72,1);
+      const fingerWidth=(moving?.022:.026)*(.85+.20*Math.sin(Math.PI*t))*(1-.965*t**1.36);
+      const radius=palm?palmWidth:fingerWidth;
+      for(let j=0;j<sides;j++){
+        const angle=j/sides*Math.PI*2;
+        const ridges=1+.027*Math.sin(31*t+3*angle)+.019*Math.cos(23*t-5*angle);
+        vertex.copy(center)
+          .addScaledVector(frames.normals[ring],Math.cos(angle)*radius*ridges)
+          .addScaledVector(frames.binormals[ring],Math.sin(angle)*radius*(palm?.90:.78));
+        points.push(vertex.x,vertex.y,vertex.z);
+        if(palm){
+          uv.push(.339+.016*Math.cos(angle)+t*.011,.489+.008*Math.sin(angle)+t*.002);
+          const rim=smooth(t,.76,.99), shade=.87+.14*Math.sin(angle)+.08*Math.sin(23*t+4*angle);
+          colors.push(shade*(.48+.52*rim),shade*(.65+.38*rim),shade*(1.22+.11*rim));
+        }else{
           uv.push(.349+.006*Math.cos(angle)-t*.005,.494+.0025*Math.sin(angle));
           const enamel=.94+.37*smooth(t,.10,.87);
           colors.push(enamel,enamel*1.03,enamel*1.08);
-          fingers.set(start+ring*sides+j,{side,moving});
-          if(ring===sections)continue;
-          const a=start+ring*sides+j,b=a-j+(j+1)%sides;
-          indices.push(a,b,a+sides,b,b+sides,a+sides);
         }
-      }
-      // Close both tips and the hidden roots without adding a seam along the side.
-      for(const ring of [0,sections]){
-        const a=start+ring*sides;
-        for(let j=1;j<sides-1;j++)
-          indices.push(a,a+j+(ring===0?1:0),a+j+(ring===0?0:1));
+        parts.set(start+ring*sides+j,{side,moving});
+        if(ring===sections)continue;
+        const a=start+ring*sides+j,b=a-j+(j+1)%sides;
+        indices.push(a,b,a+sides,b,b+sides,a+sides);
       }
     }
+    for(const ring of [0,sections]){
+      const a=start+ring*sides;
+      for(let j=1;j<sides-1;j++)
+        indices.push(a,a+j+(ring===0?1:0),a+j+(ring===0?0:1));
+    }
+  };
+
+  for(const {side,palmEnd} of chelipeds){
+    hinges.push(new T.Vector3(side*.256,palmEnd+.033,-.174));
+    for(const moving of [false,true]){
+      const reach=moving?.062:.081, z=moving?-.175:-.134, base=moving?.257:.254;
+      const path=new T.CatmullRomCurve3([
+        new T.Vector3(side*(base+.007),palmEnd+.041,z),
+        new T.Vector3(side*(base-.021),palmEnd-reach*.17,z+(moving?-.009:.008)),
+        new T.Vector3(side*(base-.060),palmEnd-reach*.62,z+(moving?-.007:.007)),
+        new T.Vector3(side*(base-(moving?.068:.077)),palmEnd-reach,z+(moving?.011:-.019)),
+      ]);
+      sculpt(path,side,moving,false);
+    }
+  }
+  for(const {side,wrist,palmEnd} of chelipeds){
+    const path=new T.CatmullRomCurve3([
+      new T.Vector3(side*(Math.abs(wrist[0])-.010),wrist[1]+.013,wrist[2]),
+      new T.Vector3(side*.299,palmEnd+.079,-.156),
+      new T.Vector3(side*.279,palmEnd+.048,-.153),
+      new T.Vector3(side*.250,palmEnd+.024,-.155),
+    ]);
+    sculpt(path,side,false,true);
   }
   geometry.setAttribute('position',new T.Float32BufferAttribute(points,3));
   geometry.deleteAttribute('normal');
   geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
   geometry.setIndex(indices);
-  return {fingers,hinges};
+  return {parts,hinges};
 }
 
-function animateClaws(geometry:TT.BufferGeometry, rig:ReturnType<typeof buildClawFingers>){
+function palmBoundary(x:number,y:number,joint:typeof chelipeds[number]){
+  return x-Math.abs(joint.wrist[0])+(joint.wrist[1]-y)*1.25;
+}
+
+function animateClaws(geometry:TT.BufferGeometry, rig:ReturnType<typeof buildClaws>){
   const positions=geometry.attributes.position as TT.BufferAttribute;
   const normals=geometry.attributes.normal as TT.BufferAttribute;
   const point=new T.Vector3(),normal=new T.Vector3();
   const shoulderTurn=new T.Quaternion(),wristTurn=new T.Quaternion(),fingerTurn=new T.Quaternion();
-  const localTurn=new T.Quaternion();
+  const localTurn=new T.Quaternion(),palmTurn=new T.Quaternion();
+  const aim=new T.Vector3();
   const drawn=new Set(geometry.index!.array);
   const claws=chelipeds.map(({side,shoulder,wrist},index)=>{
     const vertices=[];
     for(const i of drawn){
       const x=positions.getX(i),y=positions.getY(i),z=positions.getZ(i);
-      const lateral=x*side, finger=rig.fingers.get(i);
-      if(finger?finger.side!==side:lateral<.149)continue;
-      const arm=finger?1:smooth(lateral,.149,.205)*(1-smooth(z,-.086,-.047));
-      const wristPlane=lateral-Math.abs(wrist[0])+(wrist[1]-y)*1.25;
-      const hand=finger?1:smooth(wristPlane,-.026,.029)*(1-smooth(z,-.074,-.04));
-      if(Math.max(arm,hand)<.001)continue;
-      vertices.push({i,arm,hand,moving:finger?.moving??false,
+      const lateral=x*side, part=rig.parts.get(i);
+      if(part?part.side!==side:lateral<.149)continue;
+      const arm=part?1:smooth(lateral,.149,.205)*(1-smooth(z,-.086,-.047));
+      if(arm<.001)continue;
+      vertices.push({i,arm,hand:!!part,moving:part?.moving??false,
         p:new T.Vector3(x,y,z),n:new T.Vector3().fromBufferAttribute(normals,i)});
     }
     return {side,shoulder:new T.Vector3(...shoulder),wrist:new T.Vector3(...wrist),
-      hinge:rig.hinges[index],hingeAxis:new T.Vector3(.68,0,-side*.73).normalize(),vertices};
+      hinge:rig.hinges[index],hingeAxis:new T.Vector3(.68,0,-side*.73).normalize(),
+      scanAim:new T.Vector3(-side*.109,-.191,.009).normalize(),
+      tuckedAim:new T.Vector3(-side*.89,-.45,-.06),
+      forwardAim:new T.Vector3(-side*.13,.76,-1.32),
+      raisedAim:new T.Vector3(side*.43,.86,-.40),vertices};
   });
   positions.setUsage(T.DynamicDrawUsage);
   normals.setUsage(T.DynamicDrawUsage);
@@ -117,20 +141,25 @@ function animateClaws(geometry:TT.BufferGeometry, rig:ReturnType<typeof buildCla
     normal.applyQuaternion(turn);
   };
   return (time:number,walking:number,defense:number)=>{
-    for(const {side,shoulder,wrist,hinge,hingeAxis,vertices} of claws){
+    for(const {side,shoulder,wrist,hinge,hingeAxis,scanAim,tuckedAim,forwardAim,raisedAim,vertices} of claws){
       const sway=Math.sin(time*6.8+side*1.3)*.026*walking;
-      const lift=smooth(defense,0,1);
-      const spread=side*(.04+.31*lift);
-      const roll=side*(-.62+3.35*lift+sway);
-      const gape=.49*smooth(defense,.28,.94);
+      const lift=side>0?smooth(defense,0,.96):smooth(defense,.055,1);
+      const bend=1-lift;
+      const spread=side*(.04+.24*lift);
+      // Lift in front of the mouth before splaying, so the claws never sweep out sideways.
+      aim.copy(tuckedAim).multiplyScalar(bend*bend)
+        .addScaledVector(forwardAim,2*lift*bend).addScaledVector(raisedAim,lift*lift).normalize();
+      wristTurn.setFromUnitVectors(scanAim,aim);
+            // Turn the pincer opening toward the threat once the wrist is up.
+      const reveal=smooth(lift,.42,.92);
+      wristTurn.premultiply(palmTurn.setFromAxisAngle(aim,-side*.84*reveal+sway));
       shoulderTurn.setFromAxisAngle(clawRoll,spread);
-      wristTurn.setFromAxisAngle(clawRoll,roll);
-      fingerTurn.setFromAxisAngle(hingeAxis,gape);
+      fingerTurn.setFromAxisAngle(hingeAxis,.45*smooth(lift,.51,.96));
       for(const {i,arm,hand,moving,p,n} of vertices){
         point.copy(p);normal.copy(n);
         if(moving)rotate(hinge,fingerTurn);
         // Only rotate across each joint. Blending positions shrinks the palm during large turns.
-        if(hand>.001)rotate(wrist,hand===1?wristTurn:localTurn.setFromAxisAngle(clawRoll,roll*hand));
+        if(hand)rotate(wrist,wristTurn);
         if(arm>.001)rotate(shoulder,arm===1?shoulderTurn:localTurn.setFromAxisAngle(clawRoll,spread*arm));
         positions.setXYZ(i,point.x,point.y,point.z);
         normals.setXYZ(i,normal.x,normal.y,normal.z);
@@ -155,14 +184,16 @@ export function rigCrab(source: TT.BufferGeometry, material: TT.MeshStandardMate
       const fusedLeg=.034*smooth(lateral,.10,.15)*(1-smooth(shellPositions.getY(j),.17,.26));
       const y=shellPositions.getY(j)*.79-.006;
       const joint=shellPositions.getX(j)>0?chelipeds[0]:chelipeds[1];
-      return shellPositions.getZ(j)<rearEdge-fusedLeg && (lateral<.149||y>=joint.palmEnd);
+      const z=shellPositions.getZ(j);
+      const scanPalm=lateral>.149&&z<-.078&&palmBoundary(lateral,y,joint)>-.018;
+      return z<rearEdge-fusedLeg&&!scanPalm;
     });
     if(inShell)faces.push(...face);
   }
   carapace.setIndex(faces);
   for(let i=0;i<shellPositions.count;i++)shellPositions.setY(i,shellPositions.getY(i)*.79-.006);
   const scanNormals=carapace.attributes.normal;
-  const clawRig=buildClawFingers(carapace);
+  const clawRig=buildClaws(carapace);
   carapace.computeVertexNormals();
   const normal=carapace.attributes.normal;
   const scanNormal=new T.Vector3();

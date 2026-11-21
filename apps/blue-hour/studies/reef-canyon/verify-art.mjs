@@ -591,15 +591,11 @@ try{
       };
       const rest=await renderPose('tucked',0),raised=await renderPose('raised',1);
       const frames=name==='front' ? [await renderPose('opening',.45),await renderPose('half-open',.72),raised] : [raised];
-      assert(rest.skin.some((v,i)=>Math.abs(raised.skin[i][1]-v[1])>.09),'the articulated claw lifts');
-      for(const side of [-1,1]){
-        const edge=points=>Math.max(...points.map(([x])=>side*x));
-        assert(edge(raised.skin)>edge(rest.skin)+.05,'each raised claw extends outward by at least five centimeters at model scale');
-      }
+      assert(rest.skin.some((v,i)=>raised.skin[i][1]-v[1]>.14),'the articulated claw lifts');
       const center=rest.skin.map((v,i)=>({v,i})).filter(({v})=>Math.abs(v[0])<.105&&v[1]>.19&&v[2]>-.142);
       assert(center.length>40&&center.every(({v,i})=>v.every((axis,j)=>axis===raised.skin[i][j])),
         'posing both claws leaves the central shell intact');
-      const count=rest.fingers.length/4;
+      const count=rest.fingers.length/6;
       assert(Number.isInteger(count)&&count>50);
       const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
       for(const pose of frames){
@@ -610,7 +606,14 @@ try{
           }
         }
       }
+      const jointDirection=(pose,start)=>pose.fingers[start+count-1].map((value,axis)=>value-pose.fingers[start][axis]);
       for(const start of [0,2*count]){
+        const [x,y]=jointDirection(raised,start);
+        assert(y>.04&&y>1.7*Math.abs(x),'both raised claws point mostly up');
+        for(const pose of frames.slice(0,-1)){
+          const [x,y,z]=jointDirection(pose,start);
+          assert(y>0&&-z>Math.abs(x),'the wrist lifts in front of the mouth instead of sweeping sideways');
+        }
         const tipGap=pose=>distance(pose.fingers[start+count-1],pose.fingers[start+2*count-1]);
         assert(tipGap(raised)>tipGap(rest)+.018,'the tips actually separate when the claw opens');
       }
