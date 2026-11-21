@@ -61,20 +61,31 @@ vec3 openSea(vec3 eye,vec3 ray){
  vec2 drift=uOceanTime*vec2(.031,-.024);
  vec3 low=texture2D(uSurfaceDetail,p*.137+drift).rgb;
  vec2 chop=texture2D(uSurfaceDetail,mat2(.77,-.64,.64,.77)*p*.57-drift.yx*1.2).rg-.5;
- vec2 ripple=texture2D(uSurfaceDetail,p*1.93+drift*1.8+chop*.16).rg-.5;
- vec2 slope=waveSlope(p,uOceanTime)*1.54+(low.rg-.5)*.17+chop*.115+ripple*.065;
+ float far=smoothstep(3.,22.,distance);
+ vec2 ripple=texture2D(uSurfaceDetail,p*1.13+drift*1.2+chop*.22).rg-.5;
+ vec2 slope=waveSlope(p,uOceanTime)*1.46+(low.rg-.5)*.135+chop*.088+ripple*.030*(1.-far);
  vec3 normal=normalize(vec3(-slope.x,1.,-slope.y));
  vec3 reflection=reflect(ray,normal);
  float fresnel=.037+.963*pow(1.-clamp(dot(-ray,normal),0.,1.),4.5);
  vec3 skylight=daylight(reflection);
- float gloss=pow(max(0.,dot(movingSkyRay(reflection),airSun)),88.)*.75;
- float swellTop=smoothstep(.045,.080,waveHeight(p+.17*chop,uOceanTime));
- float ragged=texture2D(uWaterNoise,p*.78+vec2(.16,.33)+drift*.2).r;
- float lace=texture2D(uWaterNoise,p*1.95+chop*.26-drift*.8).r;
- float foam=swellTop*smoothstep(.52,.74,ragged)*smoothstep(.44,.67,lace)*(1.-smoothstep(12.,33.,distance));
- vec3 body=mix(vec3(.013,.116,.167),vec3(.022,.225,.272),smoothstep(.25,.83,low.b));
- vec3 water=mix(body,skylight,mix(.17,.97,fresnel))+vec3(1.4,1.14,.75)*gloss;
- water=mix(water,vec3(.82,.96,.98),foam*.84);
+ // The broad sun reflection remains bounded as the footprint grows near the horizon.
+ float facingSun=max(0.,dot(movingSkyRay(reflection),airSun));
+ float gloss=pow(facingSun,mix(95.,54.,far))*mix(.48,.31,far);
+ // Breakers follow the main wave. The film behind a crest moves with that wave
+ // and is shaped by broad bands of wind, with no per-texel white noise.
+ vec2 heading=normalize(vec2(.59,.42));
+ vec2 wind=vec2(dot(p,heading)-uOceanTime*1.63,dot(p,vec2(-heading.y,heading.x)));
+ vec3 crestDetail=texture2D(uSurfaceDetail,wind*vec2(.48,.19)+vec2(.12,.47)).rgb;
+ float crestHeight=waveHeight(p+.19*(crestDetail.rg-.5),uOceanTime);
+ float phase=dot(p,vec2(.59,.42))-uOceanTime*1.18;
+ float spine=sin(phase);
+ float foamPatch=smoothstep(.49,.70,crestDetail.b);
+ float crest=smoothstep(.062,.085,crestHeight)*smoothstep(.76,.98,spine)*foamPatch;
+ float trail=smoothstep(.052,.078,crestHeight)*smoothstep(.58,.91,sin(phase+.41))*foamPatch;
+ float foam=(crest*.43+trail*.11)*(1.-smoothstep(8.,25.,distance));
+ vec3 body=mix(vec3(.012,.110,.160),vec3(.020,.211,.265),smoothstep(.23,.83,low.b));
+ vec3 water=mix(body,skylight,mix(.16,.91,fresnel))+vec3(1.29,1.09,.79)*gloss;
+ water=mix(water,vec3(.63,.78,.83),foam);
  vec3 horizon=daylight(normalize(vec3(ray.x,0.,ray.z)));
  return mix(water,horizon,max(smoothstep(38.,204.,distance),smoothstep(-.007,0.,ray.y)));
 }

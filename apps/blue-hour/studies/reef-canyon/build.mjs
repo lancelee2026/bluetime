@@ -17,7 +17,7 @@ const textureAssets={};
 const encodes=[];
 const kelpAtlas='living-tissue-atlas.jpg';
 const groups=[
-  [resolve(app,'public/assets/textures'),['caustics.png','turtle.jpg','fish.jpg','living-tissue-atlas.jpg','gravel.jpg']],
+  [resolve(app,'public/assets/textures'),['turtle.jpg','fish.jpg','living-tissue-atlas.jpg','gravel.jpg']],
   [resolve(here,'wildlife-textures'),[
     'crab-color.jpg','dolphin-color.jpg','dolphin-normal.jpg','conch-color.jpg','conch-normal.jpg',
     'benthic-color.jpg','wreck-color.jpg','star-color.jpg','branching-color.jpg','massive-color.jpg',
@@ -26,7 +26,7 @@ const groups=[
   ]],
   [resolve(here,'material-textures'),[
     'reef-stone-color.jpg','reef-stone-relief.jpg','reef-sand-color.jpg','reef-sand-relief.jpg',
-    'wreck-timber-color.jpg','wreck-timber-relief.jpg','daylight-sky.webp',
+    'wreck-timber-color.jpg','wreck-timber-relief.jpg','daylight-sky.webp','wave-focus.webp',
   ]],
 ];
 

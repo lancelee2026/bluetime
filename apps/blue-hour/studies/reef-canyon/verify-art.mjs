@@ -22,6 +22,7 @@ const compact=args.includes('--compact');
 const sandOnly=args.includes('--sand-only');
 const snorkelFauna=args.includes('--snorkel-fauna');
 const octopusOnly=args.includes('--octopus');
+const shoreOptics=args.includes('--shore-optics');
 const shoreQA=args.includes('--shore-qa');
 const scallopTask=args.includes('--scallop-task');
 const shadows=args.includes('--shadows');
@@ -69,6 +70,11 @@ import {surfaceHeight as waveAt} from './surface-view';
     subject=new T.Vector3(.68,8.75,30.8);
     offset=new T.Vector3(0,.47,10.5);
     diameter=10;
+  }else if(kind==='crab-front'){
+    const group=rr.shallow.group.children[0];
+    subject=group.position.clone().add(new T.Vector3(0,.11,0));
+    offset=new T.Vector3(.62,.90,-2.25).applyAxisAngle(new T.Vector3(0,1,0),group.rotation.y);
+    diameter=.82;
   }else if(kind==='crab'||kind==='live-scallop'||kind==='octopus'){
     const group=kind==='octopus'?rr.octopus.group:rr.shallow.group.children[kind==='crab'?0:1];
     subject=group.position.clone().add(new T.Vector3(0,kind==='octopus'?.11:.10,0));
@@ -181,7 +187,7 @@ import {surfaceHeight as waveAt} from './surface-view';
   view.pos=subject.clone().add(offset).toArray();
   if(kind==='open-water'||kind.startsWith('wreck')||kind.startsWith('jelly'))for(let i=0;i<25;i++)renderer.advance(t,view);
   collide(view.pos,view.pos,9.22);
-  if(kind==='crab'||kind==='live-scallop'||kind==='octopus') {
+  if(kind==='crab'||kind==='crab-front'||kind==='live-scallop'||kind==='octopus') {
     rr.shallow.update(t,view,0,{bonuses:{crab:false,scallop:false},project:()=>[0,0,0]});
     for(let i=0;i<25;i++)renderer.advance(t,view);
   }
@@ -202,6 +208,64 @@ import {surfaceHeight as waveAt} from './surface-view';
   document.querySelector<HTMLButtonElement>('#swim-guide')!.hidden=true;
   document.querySelector('#depth')!.textContent='0.0 m';
   renderer.advance(time,view);rr.render(view,time,false);
+};
+(window as any).__crabStance=()=>{
+  const animal=(renderer.shallow as any).animals[0];
+  const {group}=animal;
+  const crab=group.children[0],body=crab.children[0],legMesh=crab.children[1];
+  const c=Math.cos(group.rotation.y)*animal.size,s=Math.sin(group.rotation.y)*animal.size;
+  const position=legMesh.geometry.attributes.position;
+  const vertices=position.count/8;
+  const ground=(x:number,z:number)=>(floorAt(group.position.x+c*x+s*z,group.position.z-s*x+c*z)-group.position.y)/animal.size;
+  const shell=body.geometry.attributes.position,index=body.geometry.index;
+  const center=new T.Vector3(),a=new T.Vector3(),b=new T.Vector3(),c0=new T.Vector3(),ab=new T.Vector3(),ac=new T.Vector3();
+  let surfaceArea=0;
+  for(let i=0;i<index.count;i+=3){
+    a.fromBufferAttribute(shell,index.getX(i));b.fromBufferAttribute(shell,index.getX(i+1));c0.fromBufferAttribute(shell,index.getX(i+2));
+    const area=ab.subVectors(b,a).cross(ac.subVectors(c0,a)).length();
+    center.addScaledVector(a.add(b).add(c0),area/3);
+    surfaceArea+=area;
+  }
+  center.divideScalar(surfaceArea);
+  const set=(time:number,effort:number,direction=1)=>{
+    animal.stride(time,effort,direction,ground);
+    const apex=[],contact=[],planted=[];
+
+    for(let leg=0;leg<8;leg++){
+      const first=leg*vertices,last=(leg+1)*vertices-1;
+      const y=(j:number)=>Array.from({length:10},(_,i)=>position.getY(j+i)).reduce((a,b)=>a+b,0)/10;
+      apex.push(y(first+50)-y(first));
+      const x=position.getX(last),z=position.getZ(last);
+      const gap=position.getY(last)-ground(x,z);
+      contact.push(gap);
+      if(gap<.009)planted.push([x,z]);
+    }
+    body.updateMatrix();
+    const loadCenter=center.clone().applyMatrix4(body.matrix);
+    planted.sort(([x,z],[u,v])=>Math.atan2(z-loadCenter.z,x-loadCenter.x)-Math.atan2(v-loadCenter.z,u-loadCenter.x));
+    const supportMargin=Math.min(...planted.map(([x,z],i)=>{
+      const [u,v]=planted[(i+1)%planted.length];
+      return ((u-x)*(loadCenter.z-z)-(v-z)*(loadCenter.x-x))/Math.hypot(u-x,v-z);
+    }));
+    return {pitch:body.rotation.x,apex,contact,supportMargin};
+  };
+  const rest=set(0,0),step=set(.06,.82),support=[];
+  for(const direction of [-1,1])
+    for(let i=0;i<32;i++)support.push(set(i/96,.82,direction).supportMargin);
+  set(0,0);
+  return {rest,step,minSupport:Math.min(...support)};
+};
+(window as any).__inspectBottomLight=(t0:number,deep:boolean)=>{
+  paused=true;
+  const x=2.8,z=deep?25:39;
+  const bottom=floorAt(x,z);
+  view.pos=[x,bottom+2.05,z];
+  view.yaw=.24;view.pitch=-1.18;
+  document.querySelector<HTMLButtonElement>('#swim-guide')!.hidden=true;
+  document.querySelector('#depth')!.textContent=(9-view.pos[1]).toFixed(1)+' m';
+  for(let i=0;i<10;i++)renderer.advance(t0,view);
+  renderer.render(view,t0,false);
+  return 9-bottom;
 };
 (window as any).__inspectOctopus=()=>{
   paused=true;
@@ -468,7 +532,30 @@ try{
   });
   await page.goto(origin.href);
   await page.waitForFunction(()=>document.body.dataset.ready==='true');
-  if(ecosystem){
+  if(shoreOptics){
+    await page.setViewportSize({width:1000,height:650});
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const samples=[];
+    for(const [name,yaw,time] of [['sea-backlit',-1.03,4],['sea-frontlit',1.48,4],['sea-moving',-1.03,5.25]]){
+      await page.evaluate(([yaw,time])=>window.__inspectSky(yaw,time,.07),[yaw,time]);
+      await page.screenshot({path:resolve(evidence,name+'.png')});
+    }
+    for(const [name,time,deep] of [['bed-shallow',4,false],['bed-shallow-later',4.45,false],['bed-deeper',4,true]]){
+      const depth=await page.evaluate(([time,deep])=>window.__inspectBottomLight(time,deep),[time,deep]);
+      samples.push({name,depth});
+      await page.screenshot({path:resolve(evidence,name+'.png')});
+    }
+    const crab=await page.evaluate(()=>window.__crabStance());
+    assert(crab.rest.pitch>.14&&crab.rest.pitch<.21&&crab.step.pitch>.10&&crab.step.pitch<crab.rest.pitch);
+    assert(Math.min(...crab.rest.apex)>.029,'each knee arches above its own hip');
+    assert(crab.rest.contact.every(gap=>gap>0&&gap<.008),'all eight resting toes reach the seafloor');
+    assert(crab.step.contact.filter(gap=>gap<.01).length>=4&&Math.max(...crab.step.contact)>.021,
+      'one set of legs supports weight as the other set swings');
+    assert(crab.minSupport>.023&&crab.rest.supportMargin>.023,'center estimate stays within the planted feet in both directions');
+    assert.deepEqual(errors,[]);
+    await writeFile(resolve(evidence,'shore-optics.json'),JSON.stringify({samples,crab},null,2));
+    console.log('Rendered fixed views of wind crests and shallow-to-deep focusing',samples);
+  }else if(ecosystem){
     const octopus=await page.evaluate(()=>window.__inspectOctopus());
     await writeFile(resolve(evidence,'octopus-path.json'),JSON.stringify(octopus,null,2));
     assert(octopus.initiallyVisible);
@@ -675,7 +762,7 @@ try{
     console.log({overlaps,centers,samples:samples.length});
     process.exitCode=0;
   }else{
-  const names=octopusOnly?['octopus']:wreckOnly?['wreck','wreck-hull']:reefTiling?['rock-east-top','rock-canyon-top','rock-shore-top','rock']:sandOnly?['sand']:snorkelFauna?['crab','live-scallop','octopus']:spread?['entry','route','east','west','shelf','distant']:
+  const names=octopusOnly?['octopus']:wreckOnly?['wreck','wreck-hull']:reefTiling?['rock-east-top','rock-canyon-top','rock-shore-top','rock']:sandOnly?['sand']:snorkelFauna?['crab','crab-front','live-scallop','octopus']:spread?['entry','route','east','west','shelf','distant']:
     textureReview?['rock','sand','wreck-hull','kelp','branching-coral','star','abalone','urchin','tang','butterfly','turtle']:
     discoveries?['urchin','abalone','eel','bubbles']:
     materials?['star','coral','branching-coral','rock','sand','kelp']:
