@@ -24,7 +24,9 @@ let renderer: CanyonRenderer;
 let shore: ShoreCatch;
 let t = 0, last = 0, lastDraw = 0, frame = 0, draws = 0;
 let ready = false, paused = false, lost = false;
-let pointer: number | null = null, px = 0, py = 0, moved = 0, turnAt = -1;
+type TouchAction = 'starting' | 'looking' | 'swimming';
+let pointer: number | null = null;
+let touchAction: TouchAction = 'starting', px = 0, py = 0, moved = 0, turnAt = -1;
 let thrust = 0, slide = 0, lift = 0, guideUntil = -1, aimPitch = 0, slow = 0;
 let lastIntent = performance.now();
 const clamp = (x:number,a:number,b:number)=>Math.min(b,Math.max(a,x));
@@ -63,7 +65,10 @@ function loop(now:number) {
   const guided=t<guideUntil;
   if(guided)view.pitch+=(aimPitch-view.pitch)*(1-Math.exp(-dt*12));
 
-  const forward=(keys.has('w')||keys.has('arrowup')||guided||(pointer!==null&&!turning)?1:0)
+  // A drag from rest can adjust the view. A held swim keeps propulsion while steering.
+  if(pointer!==null && ((touchAction==='starting' && thrust>.44) || (touchAction==='looking' && !turning)))
+    touchAction='swimming';
+  const forward=(keys.has('w')||keys.has('arrowup')||guided||(pointer!==null&&touchAction!=='looking')?1:0)
     -(keys.has('s')||keys.has('arrowdown')?1:0);
   const lateral=(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0);
   const vertical=(keys.has('e')?1:0)-(keys.has('q')?1:0);
@@ -144,6 +149,7 @@ canvas.addEventListener('pointerdown',event=>{
   guideUntil=-1;
   pointer=event.pointerId;
   px=event.clientX;py=event.clientY;moved=0;
+  touchAction=thrust>.44?'swimming':'starting';
   canvas.setPointerCapture(pointer);
 });
 canvas.addEventListener('pointermove',event=>{
@@ -151,7 +157,10 @@ canvas.addEventListener('pointermove',event=>{
   const dx=event.clientX-px,dy=event.clientY-py;
   if(dx||dy){
     moved+=Math.abs(dx)+Math.abs(dy);
-    if(moved>5)turnAt=t;
+    if(moved>5){
+      turnAt=t;
+      if(touchAction==='starting')touchAction='looking';
+    }
     view.yaw+=dx*.0047;
     view.pitch=clamp(view.pitch-dy*.0048,-1.27,1.27);
   }

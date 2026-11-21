@@ -489,8 +489,9 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
   const mesh=new T.Points(geometry,material);mesh.frustumCulled=false;
   return mesh;
  }
+ private readonly daylightTexture={value:null as TT.Texture|null};
  private makeSky(){
-  const uniforms={uWaterNoise:{value:this.generated.noise},uSurfaceDetail:{value:this.generated.detail},uOceanTime:this.time};
+  const uniforms={uDaylight:this.daylightTexture,uWaterNoise:{value:this.generated.noise},uSurfaceDetail:{value:this.generated.detail},uOceanTime:this.time};
   const vertexShader='varying vec3 ray;void main(){ray=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
   const geometry=new T.SphereGeometry(185,32,20);
   const light=new T.ShaderMaterial({
@@ -539,7 +540,7 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
   for(let i=0;i<position.count;i++)position.setXYZ(i,stretch(position.getX(i)),0,stretch(position.getZ(i)));
   geometry.computeBoundingSphere();
   const material=new T.ShaderMaterial({
-   uniforms:{uOceanTime:this.time,uSurfaceDetail:{value:this.generated.detail},uWaterNoise:{value:this.generated.noise}},
+   uniforms:{uOceanTime:this.time,uDaylight:this.daylightTexture,uSurfaceDetail:{value:this.generated.detail},uWaterNoise:{value:this.generated.noise}},
    vertexShader:`varying vec3 wp;uniform float uOceanTime;${surfaceWaves}
    void main(){
     wp=(modelMatrix*vec4(position,1.)).xyz;
@@ -562,7 +563,7 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
     float cap=smoothstep(.48,.76,incidence);
     float wave=clamp(.81+dot(slope,vec2(.74,.66)),.55,1.13);
     vec3 reflected=vec3(.012,.088,.146);
-    vec3 transmitted=mix(waterLight(inward),daylight(inward,false)*vec3(.27,.62,.74),.48)*wave;
+    vec3 transmitted=mix(waterLight(inward),daylight(inward)*vec3(.27,.62,.74),.48)*wave;
     vec3 col=mix(reflected,transmitted,.27+.73*cap);
     float fade=exp(-length(wp-cameraPosition)*.013);
     float opacity=fade*(.63+.23*cap)*(1.-smoothstep(-.010,.012,aperture));
@@ -610,6 +611,7 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
    assign(materials.schoolMat,'herring-color.jpg'),reefTexture(this.coral,'massive-color.jpg',.0031),
    reefTexture(this.branchingCoral,'branching-color.jpg',.0017),
    load('caustics.png').then(t=>this.caustic.value=t),
+   load('daylight-sky.webp',true).then(t=>{t.wrapT=T.ClampToEdgeWrapping;this.daylightTexture.value=t;}),
    load('living-tissue-atlas.jpg',true).then(t=>this.atlas.value=t),
    load('reef-stone-color.jpg',true).then(t=>this.rockTexture.value=t),
    load('reef-stone-relief.jpg').then(t=>this.rockRelief.value=t),

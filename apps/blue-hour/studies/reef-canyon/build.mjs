@@ -26,7 +26,7 @@ const groups=[
   ]],
   [resolve(here,'material-textures'),[
     'reef-stone-color.jpg','reef-stone-relief.jpg','reef-sand-color.jpg','reef-sand-relief.jpg',
-    'wreck-timber-color.jpg','wreck-timber-relief.jpg',
+    'wreck-timber-color.jpg','wreck-timber-relief.jpg','daylight-sky.webp',
   ]],
 ];
 
@@ -97,6 +97,7 @@ for(const surface of surfaces)attributions.push(
 );
 attributions.push('Under water sounds while scuba diving — timsc\nhttps://freesound.org/people/timsc/sounds/274491/\nhttps://creativecommons.org/publicdomain/zero/1.0/\nEdited with fades, at original speed, mono 16 kHz.');
 attributions.push(
+  'Kloofendal 48d Partly Cloudy (Pure Sky) — Greg Zaal and Jarod Guest, Poly Haven\nhttps://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky\nhttps://creativecommons.org/publicdomain/zero/1.0/\nCropped to the visible hemisphere and tone mapped for the game.',
   'Calm ocean waves — SamsterBirdies\nhttps://freesound.org/people/SamsterBirdies/sounds/578524/\nhttps://creativecommons.org/publicdomain/zero/1.0/\nEdited to a crossfaded loop, mono MP3.',
   'Seagull — AlienXXX\nhttps://freesound.org/people/AlienXXX/sounds/798340/\nhttps://creativecommons.org/publicdomain/zero/1.0/\nTrimmed to a short fly-by, mono MP3.',
 );

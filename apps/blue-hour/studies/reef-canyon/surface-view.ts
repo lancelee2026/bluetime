@@ -29,32 +29,17 @@ float lensWaterline(vec3 eye,vec3 ray,float t){
 `;
 
 export const atmosphere=`
-uniform sampler2D uSurfaceDetail;
-const vec3 airSun=vec3(-.461132,.609175,-.645185);
-const vec3 airHorizon=vec3(.47,.67,.78);
-float cloudNoise(vec2 p){return texture2D(uWaterNoise,p).r;}
-vec3 daylight(vec3 ray,bool sunDisc){
- float h=max(0.,ray.y);
- float mu=clamp(dot(ray,airSun),0.,1.);
- vec3 clear=mix(airHorizon,vec3(.014,.131,.432),pow(h,.36));
- clear+=vec3(.19,.108,.040)*pow(mu,13.);
- vec2 p=ray.xz/max(.20,ray.y+.18)*.038+vec2(.421,.69)+uOceanTime*vec2(.00043,.000085);
- float large=cloudNoise(p);
- float shape=cloudNoise(p*2.31+vec2(.19,.42));
- float detail=cloudNoise(p*6.13+vec2(.42,.38));
- float mass=large*.66+shape*.27+detail*.07;
- float clouds=smoothstep(.455,.627,mass)*smoothstep(.085,.32,h);
- float bright=cloudNoise(p+vec2(-.014,-.009))*.66+cloudNoise((p+vec2(-.011,-.008))*2.31+vec2(.19,.42))*.27+detail*.07;
- float relief=smoothstep(-.07,.075,mass-bright);
- vec3 cloud=mix(vec3(.67,.79,.90),vec3(1.13,1.12,1.05),relief);
- vec3 sky=mix(clear,cloud,clouds);
- sky+=vec3(.35,.26,.14)*pow(mu,75.)*(1.-clouds*.65);
- if(sunDisc)sky+=vec3(6.2,4.5,2.6)*smoothstep(.99976,.99994,mu)*(1.-clouds*.81);
- return sky;
+uniform sampler2D uSurfaceDetail,uDaylight;
+// The panorama azimuth aligns its photographed sun with the underwater light.
+const vec3 airSun=vec3(-.585058,.743008,-.325032);
+vec3 daylight(vec3 ray){
+ float azimuth=atan(ray.x,-ray.z+.0000001)/6.283185307;
+ float elevation=asin(clamp(ray.y,0.,1.))/1.570796327;
+ return texture2D(uDaylight,vec2(fract(azimuth+.764508),clamp(1.-elevation,.002,.998))).rgb;
 }
 
 vec3 openSea(vec3 eye,vec3 ray){
- if(ray.y>=0.)return daylight(ray,true);
+ if(ray.y>=0.)return daylight(ray);
  float distance=min(240.,max(.019,eye.y-seaLevel-waveHeight(eye.xz,uOceanTime))/max(.001,-ray.y));
  vec2 p=eye.xz+ray.xz*distance;
  // One bounded refinement follows the real wave plane without a near-plane hole.
@@ -69,7 +54,7 @@ vec3 openSea(vec3 eye,vec3 ray){
  vec3 normal=normalize(vec3(-slope.x,1.,-slope.y));
  vec3 reflection=reflect(ray,normal);
  float fresnel=.037+.963*pow(1.-clamp(dot(-ray,normal),0.,1.),4.5);
- vec3 skylight=daylight(reflection,false);
+ vec3 skylight=daylight(reflection);
  float gloss=pow(max(0.,dot(reflection,airSun)),88.)*.75;
  float swellTop=smoothstep(.045,.080,waveHeight(p+.17*chop,uOceanTime));
  float ragged=texture2D(uWaterNoise,p*.78+vec2(.16,.33)+drift*.2).r;
@@ -78,6 +63,7 @@ vec3 openSea(vec3 eye,vec3 ray){
  vec3 body=mix(vec3(.013,.116,.167),vec3(.022,.225,.272),smoothstep(.25,.83,low.b));
  vec3 water=mix(body,skylight,mix(.17,.97,fresnel))+vec3(1.4,1.14,.75)*gloss;
  water=mix(water,vec3(.82,.96,.98),foam*.84);
- return mix(water,airHorizon,smoothstep(38.,204.,distance));
+ vec3 horizon=daylight(normalize(vec3(ray.x,.008,ray.z)));
+ return mix(water,horizon,smoothstep(38.,204.,distance));
 }
 `;
