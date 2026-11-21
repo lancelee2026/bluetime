@@ -288,9 +288,9 @@ import {jellySites} from './moon-jellies';
 (window as any).__startEelApproach=()=>{
   const rr=renderer as any;
   const [x,home]=firstEelBed,z=home+3.95;
-  t=0;auto=false;tour=0;view.pos=[x,floorAt(x,z)+1.46,z];view.yaw=0;view.pitch=-.12;
+  t=0;view.pos=[x,floorAt(x,z)+1.46,z];view.yaw=0;view.pitch=-.12;
   rr.camera.fov=62;rr.camera.updateProjectionMatrix();renderer.advance(t,view);
-  paused=false;awaken();
+  paused=false;wake();
 };
 (window as any).__eelState=()=>{
   const {nearestExposure,exposed,sheltered}=(renderer as any).discoveries;

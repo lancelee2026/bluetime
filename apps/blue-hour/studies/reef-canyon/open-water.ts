@@ -20,7 +20,7 @@ function field(x: number, z: number) {
     mix(hash(ix, iz + 1), hash(ix + 1, iz + 1), a), b);
 }
 
-export const shallowSite = { x: 87, z: 54, waterline: 9 } as const;
+export const shallowSite = { x: 0.8, z: 38, waterline: 9 } as const;
 
 export function bedVertex(x: number, z: number) {
   const shelves = field(x * .029 + 8.6, z * .031 - 3.4);
@@ -30,8 +30,8 @@ export function bedVertex(x: number, z: number) {
   const deep = -15.1 + (shelves - .5) * 6.5 + (dunes - .5) * 2.7
     + (gravel - .5) * .62 + ridge * .44;
   const distance = Math.hypot(x-shallowSite.x, z-shallowSite.z);
-  if (distance >= 25) return deep;
-  const falloff = Math.max(0, (distance - 11) / 14);
+  if (distance >= 20) return deep;
+  const falloff = Math.max(0, (distance - 8.8) / 11.2);
   const shelf = 5.94 + (dunes - .5) * .40 + (gravel - .5) * .31 + ridge * .10;
   return mix(shelf, deep, falloff * falloff * (3 - 2 * falloff));
 }

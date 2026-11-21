@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {bedHeight, bedVertex, floorStep} from './open-water';
+import {bedHeight, bedVertex, floorStep, shallowSite} from './open-water';
 import {profileSize,reefProfiles} from './reef-profiles';
 import {Octree} from 'three/examples/jsm/math/Octree.js';
 import {mergeVertices} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -11,7 +11,7 @@ export const sandFloor=floorAt;
 export const rockSpecs=[
  [-13,-1,5.0,4.7,6.0,.3], [13,-6,5.4,3.2,6.5,-.2],[-15,-23,5.8,4.0,7.2,.5],[16,-31,7.0,3.5,7.7,-.3],
  [0,-42,4.8,2.6,4.2,.4],[-17,-51,6.1,4.2,6.5,-.2],[18,-59,5.5,2.8,6.5,.7],[-8,-76,8.0,3.4,6.5,.2],
- [23,14,6.0,4.0,6.5,-.5],[-25,21,7.0,4.5,8.0,.3],[26,-84,8.0,4.8,10.0,.6], [82.8,47.4,2.7,1.1,3.3,.3], [91.1,46.4,2.6,1.5,3.0,-.2]
+ [23,14,6.0,4.0,6.5,-.5],[-25,21,7.0,4.5,8.0,.3],[26,-84,8.0,4.8,10.0,.6], [shallowSite.x-4.2,shallowSite.z-6.6,2.7,1.1,3.3,.3], [shallowSite.x+4.1,shallowSite.z-7.6,2.6,1.5,3.0,-.2]
 ];
 export interface Solid {
  center:TT.Vector3;
@@ -93,6 +93,11 @@ export function steerAboveReef(position:TT.Vector3,yaw:number,reach:number,halfH
  const ahead=reefPassHeight(x+dx,y,z+dz,reach,halfHeight);
  const behind=reefPassHeight(x-dx,y,z-dz,reach,halfHeight);
  return T.MathUtils.clamp(Math.atan2(ahead-behind,1.2),-.64,.64);
+}
+// Check the point after reef clearance. Forcing a ceiling clamp here could put
+// an animal back into a rock, so a blocked pose is skipped instead.
+export function swimmerBelowSurface(y:number, reach:number) {
+ return y + reach < shallowSite.waterline - .22;
 }
 const floorTriangle = new T.Triangle();
 const bedPoint = new T.Vector3();

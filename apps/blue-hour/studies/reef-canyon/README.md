@@ -1,13 +1,13 @@
 # 蓝时 · 海藻花园
 
-当前浏览器切片包含连续生成的可探索海域与约 24 秒的引导巡游。海藻、珊瑚、海草及海床生物从入口延伸至巡游两侧和自由游动远海。巡游中段可见海月水母，末段面向沉船湾。沉船右侧礁面有泡尖海葵。前游时会有气泡从视野前侧升起，浅水表层也有浪泡。完整摄影、相册与小红书传播流程仍在原游戏版本。
+浅滩、海藻花园、礁谷和沉船湾在同一片连续海域。浅滩有可以捕捞的潮滩蟹和活扇贝，继续往深处游可观察珊瑚、鱼群、水母和沉船湾的章鱼。
 
 ## 试玩
 
 - 本地入口 http://127.0.0.1:8772/
-- 按住画面前游，拖动转身。电脑可用 WASD、方向键及 Q/E 下潜和上浮。
-- 「沿花园巡游」进入固定路线。「回到入口」复位。
-- 巡游结束后可继续自由游动。页面隐藏后暂停绘制。
+- 第一次有上下箭头示范。拖动画面调整视线，按住就朝视线方向游，松手减速。电脑支持 WASD、方向键及 Q/E。
+- 捕捞目标进入视野、距离合适且无遮挡时会出现亮圈。对准并停稳，圈合拢时拾取。
+- 浅滩顶部一次显示一个目标。从浅滩采集开始，完成后在原位显示勾和得分，再随机换题。任务进度会保留。
 
 ## 重建
 
@@ -28,7 +28,7 @@ python3 -m http.server 8772 --bind 127.0.0.1 --directory dist/visual-lab/reef-ca
 node apps/blue-hour/studies/reef-canyon/package-preview.mjs
 ```
 
-ZIP 和大小、指纹记录分别在 dist/visual-lab/reef-canyon-preview.zip 和 dist/visual-lab/reef-canyon-preview.json。ZIP 包含该切片的自由潜水、巡游、画质设置和水下音效。浏览器测试见 evidence/bubble-and-budget/。创服模拟器、Android 和 iOS 真机待验。
+ZIP 和大小、指纹记录分别在 dist/visual-lab/reef-canyon-preview.zip 和 dist/visual-lab/reef-canyon-preview.json。ZIP 包含同一海域内的自由游动、浅滩捕捞和水下音效。用 verify-snorkel.mjs 复查连贯游动与任务交接。
 
 ## 文件
 
@@ -44,8 +44,9 @@ ZIP 和大小、指纹记录分别在 dist/visual-lab/reef-canyon-preview.zip �
 - reef-profiles.ts / material-textures/：礁石扫描轮廓及礁石、沙床的颜色和地表细节贴图。
 - engine.ts：应用内Three.js 0.160.1，保留WebGL1；统一照明、材质、阴影、水体吸收、三维散射近似及微粒。
 - assets.ts / prepare-assets.mjs：原有 CC0 资产的量化缓冲，位置步长约 0.061 毫米，UV 步长 1/16384。模型在浏览器内用原生类型数组读取。
-- main.ts / index.html / style.css：轻界面、巡游与自由输入、停绘和画质降级。
-- verify.mjs：实际绘制完整巡游和功能检查。verify-replacement-models.mjs：用同一渲染器复查海豚与冠螺的近景。
+- main.ts / index.html / style.css：首次箭头引导、方向游动、停绘和画质降级。
+- snorkel.ts / catch-log.ts：捕捞提示、任务轮换、计分与存档。
+- verify.mjs：检查横竖屏自由游动、离线资源、呼气泡与 WebGL 降级。verify-replacement-models.mjs：用同一渲染器复查海豚与冠螺的近景。
 - verify-art.mjs：使用游戏渲染器采集每组的近景、反向和正常游动视距。验收相机只注入测试浏览器。最终复查图见 evidence/art/。
 - verify-art.mjs --benthic：冠螺、扇贝壳、刺参的近景与游动观察。
 - verify-art.mjs --swimmers：检查游动生物的身体与摆尾包络能否避开实际绘制的礁石和沉船。

@@ -2,7 +2,7 @@ import * as T from 'three';
 import type * as TT from '../../node_modules/@types/three/index';
 import { shallowSite } from './open-water';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { movingVolumes, rockField, sandFloor, steerAboveReef, swimmerExtent } from './landscape';
+import { movingVolumes, rockField, sandFloor, steerAboveReef, swimmerExtent, swimmerBelowSurface } from './landscape';
 import { tileSize, type HabitatPlant } from './open-water';
 
 type BottomAnimal='scallop'|'cucumber';
@@ -134,7 +134,10 @@ export class SeaLife {
     return result;
   }
 
+  maxSwimmerHeight=-Infinity;
+
   update(t: number, x: number, z: number, yaw: number, quality: number) {
+    this.maxSwimmerHeight=-Infinity;
     this.sightings.dolphins=0;this.sightings.reefFish=0;
     for(const [i,mesh] of this.dolphin.entries()){
       const phase=t*.145+i*.37+.25;
@@ -143,7 +146,8 @@ export class SeaLife {
       const yaw=Math.atan2(15*Math.sin(phase),7.8*Math.cos(phase));
       const climb=steerAboveReef(mesh.position,yaw,this.swimRadii[i]);
       mesh.rotation.set(Math.sin(phase)*.075,yaw,climb+.06*Math.sin(t*3.8+i));
-      mesh.visible=(x-px)**2+(z-pz)**2<56**2;
+      mesh.visible=(x-px)**2+(z-pz)**2<56**2&&swimmerBelowSurface(mesh.position.y,this.swimRadii[i]);
+      if(mesh.visible)this.maxSwimmerHeight=Math.max(this.maxSwimmerHeight,mesh.position.y+this.swimRadii[i]);
       this.sightings.dolphins+=Number(mesh.visible);
     }
     for(const [i,mesh] of this.reefFish.entries()){
@@ -152,11 +156,13 @@ export class SeaLife {
       const px=anchorX+1.3*Math.cos(phase);
       const pz=anchorZ+2.5*Math.sin(phase);
       const bed=sandFloor(px,pz);
-      mesh.position.set(px,bed+1.9+.28*Math.sin(phase*2),pz);
+      const lane=Math.min(1.9,(shallowSite.waterline-bed)*.53);
+      mesh.position.set(px,bed+lane+.28*Math.sin(phase*2),pz);
       const yaw=Math.atan2(-2.5*Math.cos(phase),-1.3*Math.sin(phase));
       const climb=steerAboveReef(mesh.position,yaw,this.swimRadii[i+2]);
       mesh.rotation.set(0,yaw,climb+.065*Math.sin(phase));
-      mesh.visible=(x-px)**2+(z-pz)**2<55**2;
+      mesh.visible=(x-px)**2+(z-pz)**2<55**2&&swimmerBelowSurface(mesh.position.y,this.swimRadii[i+2]);
+      if(mesh.visible)this.maxSwimmerHeight=Math.max(this.maxSwimmerHeight,mesh.position.y+this.swimRadii[i+2]);
       this.sightings.reefFish+=Number(mesh.visible);
     }
 
@@ -175,9 +181,12 @@ export class SeaLife {
       const floor=sandFloor(leaderX,leaderZ);
       // Use one height adjustment for the school, including the outer rows and their bob.
       const formationReach=Math.hypot(2.5*.62,1.3*.54+.15);
-      this.schoolLeader.set(leaderX,floor+4.1,leaderZ);
+      const swimHeight=(bottom:number)=>Math.min(4.1,(shallowSite.waterline-bottom)*.52);
+      const lane=swimHeight(floor);
+      this.schoolLeader.set(leaderX,floor+lane,leaderZ);
       const climb=steerAboveReef(this.schoolLeader,heading,formationReach+this.schoolRadius,this.schoolRadius+.32);
-      const lift=this.schoolLeader.y-floor-4.1;
+      const lift=this.schoolLeader.y-floor-lane;
+      const firstInSchool=used;
       for(let j=0;j<count;j++){
         if(used>=this.silvers.instanceMatrix.count)break;
         const row=j%6, column=Math.floor(j/6);
@@ -185,14 +194,17 @@ export class SeaLife {
         const side=(column-1.3)*.54+.15*Math.sin(t*1.9+j*1.83);
         const px=leaderX+Math.cos(heading)*behind+Math.sin(heading)*side;
         const pz=leaderZ-Math.sin(heading)*behind+Math.cos(heading)*side;
-        const waterY=Math.max(floor,sandFloor(px,pz))+4.1+lift+.32*Math.sin(j*2.35+t*1.2);
+        const bottom=Math.max(floor,sandFloor(px,pz));
+        const waterY=bottom+swimHeight(bottom)+lift+.32*Math.sin(j*2.35+t*1.2);
+        if(!swimmerBelowSurface(waterY,this.schoolRadius))continue;
+        this.maxSwimmerHeight=Math.max(this.maxSwimmerHeight,waterY+this.schoolRadius);
         this.pose.position.set(px,waterY,pz);
         this.pose.rotation.set(0,heading+.12*Math.sin(j*2.9+t*1.7),climb+.055*Math.sin(t*2+j));
         this.pose.scale.setScalar((.36+.14*hash(j,Math.round(slot.seed*65500)))*Math.min(1,fullness-j));
         this.pose.updateMatrix();
         this.silvers.setMatrixAt(used++,this.pose.matrix);
       }
-      schools++;
+      if(used>firstInSchool)schools++;
     }
     this.silvers.count=used;
     this.silvers.instanceMatrix.needsUpdate=true;

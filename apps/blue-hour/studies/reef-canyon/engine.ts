@@ -6,7 +6,7 @@ import {ShallowLife} from './shallow-life';
 import * as T from 'three';import type * as TT from '../../node_modules/@types/three/index';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {coldSmokeTextures} from './cold-smoke-materials';
-import {terrain,centerAt,sandFloor,rockField,movingVolumes,decorVolumes,steerAboveReef,swimmerExtent} from './landscape';
+import {terrain,centerAt,sandFloor,rockField,movingVolumes,decorVolumes,steerAboveReef,swimmerExtent,swimmerBelowSurface} from './landscape';
 import {kelpGeometry,meadowGeometry} from './ecology';
 import {SeaLife, dolphinStroke, reefFishStroke, shoalStroke} from './sea-life';
 import {dolphinModel,conchModel} from './wildlife-assets';
@@ -39,7 +39,13 @@ vec3 toEye=transformed-uEye;float dist=length(toEye);if(dist<1.1&&plantFlex>.1)t
 export class CanyonRenderer{
  mode='webgl' as const;quality=1;drawCalls=0;triangles=0;shadowUpdates=0;shadowDraws=0;ready:Promise<void>;
  private gpu:TT.WebGLRenderer;private scene=new T.Scene();private camera=new T.PerspectiveCamera(62,1,.12,240);private sun=new T.DirectionalLight(0xffefda,2.78);private time={value:0};private eye={value:new T.Vector3()};private caustic={value:null as TT.Texture|null};private atlas={value:null as TT.Texture|null};private rockTexture={value:null as TT.Texture|null};private rockRelief={value:null as TT.Texture|null};private sandTexture={value:null as TT.Texture|null};private sandRelief={value:null as TT.Texture|null};private generated=coldSmokeTextures();private terrainGroup:TT.Group;private ocean:OceanTiles;private life:SeaLife;private coral!:TT.MeshStandardMaterial;
- get lifeCounts(){return this.life.sightings;}private sky!:TT.Mesh;private waterSurface!:TT.Mesh;private gravel={value:null as TT.Texture|null};
+ get lifeCounts(){return this.life.sightings;}
+ get maxWildlifeHeight(){
+  let height=this.life.maxSwimmerHeight;
+  if(this.turtle.visible)height=Math.max(height,this.turtle.position.y+this.turtleRadius);
+  for(const fish of this.fish)if(fish.visible)height=Math.max(height,fish.position.y+this.clownRadius*fish.scale.x);
+  return height;
+ }private sky!:TT.Mesh;private waterSurface!:TT.Mesh;private gravel={value:null as TT.Texture|null};
  get loadedTiles(){return this.ocean.loaded;}
  get queuedTiles(){return this.ocean.queued;}private cliff:TT.MeshStandardMaterial;private sand:TT.MeshStandardMaterial;private turtle:TT.Mesh;private fish:TT.Mesh[]=[];private habitatLods=new Set<HabitatLod>();private plankton:TT.Points;
  private discoveries:ReefDiscoveries;
@@ -64,7 +70,8 @@ export class CanyonRenderer{
   this.gpu=new T.WebGLRenderer({canvas,context:context as WebGLRenderingContext,antialias:true,alpha:false});this.gpu.outputColorSpace=T.SRGBColorSpace;this.gpu.toneMapping=T.ACESFilmicToneMapping;this.gpu.toneMappingExposure=1.08;this.gpu.shadowMap.enabled=true;this.gpu.shadowMap.autoUpdate=false;this.gpu.shadowMap.type=T.PCFShadowMap;
   this.scene.add(new T.HemisphereLight(0xb3e5f2,0x697e75,1.70));this.sun.castShadow=true;this.sun.shadow.mapSize.set(1536,1536);Object.assign(this.sun.shadow.camera,{left:-22,right:22,top:22,bottom:-22,near:.5,far:100});this.sun.shadow.normalBias=.018;this.sun.shadow.bias=-.00016;this.scene.add(this.sun,this.sun.target);this.textures.push(...Object.values(this.generated));
   const skyMaterial=new T.ShaderMaterial({uniforms:{uWaterNoise:{value:this.generated.noise},uOceanTime:this.time},vertexShader:'varying vec3 ray;void main(){ray=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`varying vec3 ray;${water}void main(){vec3 direction=normalize(ray);vec3 sky=waterLight(direction);
-if(cameraPosition.y>9.)sky=mix(vec3(.41,.68,.77),vec3(.075,.31,.56),smoothstep(-.04,.72,direction.y));
+vec3 airSky=mix(vec3(.51,.68,.72),vec3(.07,.27,.43),smoothstep(-.05,.85,direction.y));
+sky=mix(sky,airSky,smoothstep(8.99,9.17,cameraPosition.y));
 gl_FragColor=vec4(sky,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>}`,side:T.BackSide,depthWrite:false});const skyGeo=new T.SphereGeometry(180,24,14);this.geometries.push(skyGeo);this.materials.push(skyMaterial);this.sky=new T.Mesh(skyGeo,skyMaterial);this.sky.frustumCulled=false;this.scene.add(this.sky);
   this.cliff=this.material(0xffffff,.92);this.sand=this.material(0xffffff,.95);
   const wreckMat=this.material(0xf2f1e0,.84);
@@ -475,12 +482,19 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
     float fade=exp(-length(wp-cameraPosition)*.009);
     float opacity=fade*(.70+.13*cap);
     if(cameraPosition.y>9.){
-      vec3 surfaceNormal=normalize(vec3(slope.x*1.4,1.,slope.y*1.35));
-      float grazing=pow(1.-max(0.,dot(-V,surfaceNormal)),4.);
+      vec2 front=texture2D(uSurfaceDetail,p*.32+ripples*.11+speed*1.67).rg-.5;
+      vec3 surfaceNormal=normalize(vec3(slope.x*1.45+front.x*.21,1.,slope.y*1.4+front.y*.21));
+      float facing=max(0.,dot(-V,surfaceNormal));
+      float fresnel=.026+.974*pow(1.-facing,4.7);
+      vec3 reflectedRay=reflect(V,surfaceNormal);
+      vec3 horizon=mix(vec3(.43,.66,.72),vec3(.11,.33,.49),smoothstep(.02,.91,reflectedRay.y));
       vec3 sun=normalize(vec3(-.45,.86,-.25));
-      float shine=pow(max(0.,dot(reflect(V,surfaceNormal),sun)),32.);
-      col=mix(vec3(.032,.185,.215),vec3(.28,.50,.57),grazing)+vec3(.89,.86,.68)*shine;
-      opacity=.10+.74*grazing+.55*shine;
+      float glint=pow(max(0.,dot(reflectedRay,sun)),52.);
+      float scatter=(.55+.45*longWave.z)*.09;
+      float distance=length(wp-cameraPosition);
+      float through=exp(-distance*.093);
+      col=mix(vec3(.016,.19,.218),horizon,fresnel)+vec3(.86,.84,.66)*glint+vec3(.14,.38,.40)*scatter;
+      opacity=clamp(.31+fresnel*.52+(1.-through)*.42+glint*.50,.28,.98);
     }
     gl_FragColor=vec4(col,opacity);
     #include <tonemapping_fragment>
@@ -549,6 +563,7 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
   const turtleYaw=Math.atan2(-dz,dx);
   const turtleClimb=steerAboveReef(this.turtle.position,turtleYaw,this.turtleRadius);
   this.turtle.rotation.set(0,turtleYaw,turtleClimb);
+  this.turtle.visible=swimmerBelowSurface(this.turtle.position.y,this.turtleRadius);
   for(let i=0;i<this.fish.length;i++){
    const f=this.fish[i],phase=i*1.73,tt=t*.17+phase;
    const zz=-1-Math.floor(i/3)*31+Math.sin(tt)*11,xx=centerAt(zz)+Math.sin(tt*.73+phase)*4.7;
@@ -561,6 +576,7 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
    f.position.y=Math.max(f.position.y,sandFloor(f.position.x,f.position.z)+radius+.05);
    const climb=steerAboveReef(f.position,yaw,radius);
    f.rotation.set(0,yaw,climb);
+   f.visible=swimmerBelowSurface(f.position.y,radius);
   }
  }
  render(v:View,t:number,scuba=true){if(scuba)this.exhalation.update(t,v);else if(this.exhalation.emitted)this.exhalation.reset();this.time.value=t;this.camera.position.set(...v.pos);this.sky.position.copy(this.camera.position);this.waterSurface.position.x=v.pos[0];this.waterSurface.position.z=v.pos[2];this.eye.value.copy(this.camera.position);this.look.set(Math.sin(v.yaw)*Math.cos(v.pitch),Math.sin(v.pitch),-Math.cos(v.yaw)*Math.cos(v.pitch)).add(this.camera.position);this.camera.lookAt(this.look);

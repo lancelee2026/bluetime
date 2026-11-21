@@ -1,42 +1,29 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#053643"><title>蓝时 · 海藻花园</title><link rel="stylesheet" href="./assets/study.css"></head><body><canvas id="game" aria-label="可游动的海底海藻花园"></canvas><header class="head"><a class="brand" href="#credits" title="素材署名" aria-label="BLUE HOUR 素材署名">BLUE HOUR</a><div class="dive-meta"><button id="sound" aria-label="水下音效" aria-pressed="true" title="水下音效" disabled>音效 · 开</button><span id="depth">海底海藻花园</span></div></header><div class="caption"><h1>海藻花园</h1><p id="status">正在载入海底…</p></div><nav id="reef-actions" class="actions" aria-label="潜水操作"><button id="tour" disabled>沿花园巡游</button><button class="quiet" id="reset">回到入口</button><button class="quiet" id="quality" disabled>画质 · 标准</button><button id="snorkel-open" class="quiet" disabled>浅滩浮潜</button></nav>
-<section id="catch-hud" aria-label="浅滩捕捞任务" hidden>
-  <strong id="catch-task-name">浅滩采集</strong><div class="catch-goals"><span>螃蟹 <b id="crab-goal">0/3</b></span><span>扇贝 <b id="scallop-goal">0/5</b></span></div>
-  <span class="catch-points"><b id="catch-score">0</b> 积分</span>
-  <div id="catch-bearing" hidden><span id="catch-bearing-arrow" aria-hidden="true">↑</span><span id="catch-bearing-label"></span></div>
-  <div id="catch-air" aria-label="剩余潜水时间" hidden><span class="air-track"><span id="catch-air-fill"></span></span><span id="catch-time">32 秒</span></div>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#053643">
+<title>蓝时 · 海藻花园</title>
+<link rel="stylesheet" href="./assets/study.css">
+</head>
+<body>
+<canvas id="game" aria-label="海底。按住前游，拖动转向。也可用方向键或 WASD 游动，Q 和 E 调整高度。"></canvas>
+<header class="head">
+  <a class="brand" href="#credits" aria-label="蓝时素材署名">BLUE HOUR</a>
+  <div class="dive-meta"><span id="depth"></span><button id="sound" aria-label="水下音效" aria-pressed="true" disabled><i aria-hidden="true"></i></button></div>
+</header>
+<section id="task-strip" aria-label="捕捞任务" hidden>
+  <span id="task-goal"></span><span id="task-note" role="status"></span>
+  <span id="task-air" aria-label="这趟下潜剩余时间" hidden><i id="task-air-fill"></i></span>
 </section>
-<div id="catch-cue" hidden aria-hidden="true"></div>
-<nav id="snorkel-actions" class="actions" aria-label="浮潜操作" hidden>
-  <button id="snorkel-toggle">潜下去</button><button id="snorkel-take" hidden>捕捞</button>
-  <button class="quiet" id="catch-task-open">任务</button><button class="quiet" id="catch-record-open">成就</button><button class="quiet" id="snorkel-close">回花园</button>
-</nav>
-<section id="snorkel-report" class="catch-modal" role="dialog" aria-modal="true" aria-labelledby="snorkel-summary" hidden>
-  <div class="snorkel-result-panel">
-    <h2 id="snorkel-summary">浮潜小结</h2>
-    <dl class="catch-stats">
-      <div><dt>螃蟹</dt><dd id="catch-landed-crab">0</dd></div>
-      <div><dt>扇贝</dt><dd id="catch-landed-scallop">0</dd></div>
-      <div><dt id="catch-score-label">积分</dt><dd id="catch-gained">+0</dd></div>
-    </dl>
-    <p id="catch-report-progress"></p>
-    <p id="snorkel-result"></p>
-    <ul id="catch-unlocks"></ul>
-    <p class="save-notice" id="catch-save-notice" hidden>进度暂未保存，当前页面仍可继续。</p>
-    <div class="report-actions"><button id="snorkel-again">继续浮潜</button><button id="catch-report-record" class="quiet" aria-label="查看成就">成就</button><button class="quiet" id="snorkel-report-exit">回海藻花园</button></div>
-    <p class="total-points">累计 <b id="catch-total">0</b> 积分</p>
-  </div>
-</section>
-<section id="catch-record" class="catch-modal" role="dialog" aria-modal="true" aria-labelledby="catch-record-title" hidden>
-  <div class="snorkel-result-panel">
-    <header class="record-heading"><div><h2 id="catch-record-title">浮潜成就</h2><p class="total-points">累计 <b id="catch-record-score">0</b> 积分</p></div><button id="catch-record-close" class="quiet">关闭</button></header>
-    <ul id="catch-awards"></ul>
-    <p class="save-notice" id="catch-record-storage" hidden>进度暂未保存，当前页面仍可继续。</p>
-  </div>
-</section>
-<section id="catch-tasks" class="catch-modal" role="dialog" aria-modal="true" aria-labelledby="catch-tasks-title" hidden>
-  <div class="snorkel-result-panel">
-    <header class="record-heading"><h2 id="catch-tasks-title">捕捞任务</h2><button id="catch-tasks-close" class="quiet">关闭</button></header>
-    <div id="catch-task-list"></div>
-  </div>
-</section>
-<aside id="credits" tabindex="-1" aria-labelledby="credits-title"><div class="credits-panel"><header><h2 id="credits-title">素材署名</h2><a href="#game">返回海底</a></header><div class="credits-list"><!-- ART_CREDITS --></div></div></aside><script src="./assets/study.js"></script></body></html>
+<p id="status" role="status">正在入水</p>
+<button id="swim-guide" aria-label="朝下游" hidden><span aria-hidden="true"></span></button>
+<div id="catch-cue" aria-hidden="true" hidden><i></i></div>
+<aside id="credits" tabindex="-1" aria-labelledby="credits-title">
+  <div class="credits-panel"><header><h2 id="credits-title">素材署名</h2><a href="#game">返回海底</a></header>
+  <div class="credits-list"><!-- ART_CREDITS --></div></div>
+</aside>
+<script src="./assets/study.js"></script>
+</body>
+</html>

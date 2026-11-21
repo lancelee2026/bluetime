@@ -35,9 +35,11 @@ type Profile = {
   score: number;
   tasks: number;
   cleared: Task[];
+  assigned: boolean;
+  guideSeen: boolean;
 };
 
-const empty = (): Profile => ({ version: 2, task: 'mixed', catches: { mixed: [], trail: [], single: [], quiet: [], split: [] }, totals: { crab: 0, scallop: 0 }, score: 0, tasks: 0, cleared: [] });
+const empty = (): Profile => ({ version: 2, task: 'mixed', catches: { mixed: [], trail: [], single: [], quiet: [], split: [] }, totals: { crab: 0, scallop: 0 }, score: 0, tasks: 0, cleared: [], assigned: false, guideSeen: false });
 const key = 'blue-hour.snorkel.v1';
 type Host = {
   getStorage?: (input: { key: string }) => Promise<{ data?: string | null }>;
@@ -70,6 +72,7 @@ function parse(raw: string | null | undefined): Profile {
   const profile: Profile = { ...fresh, totals: value.totals, score: value.score, tasks: value.tasks };
   if (value.version === 1 && validIds(value.ids)) {
     profile.catches.mixed = Array.from(new Set(value.ids));
+    profile.assigned = profile.catches.mixed.length > 0;
     return profile;
   }
   if (value.version !== 2 || !taskList.includes(value.task) ||
@@ -81,6 +84,8 @@ function parse(raw: string | null | undefined): Profile {
     profile.catches[id] = Array.from(new Set(ids));
   }
   if (Array.isArray(value.cleared)) profile.cleared = value.cleared.filter((task: Task) => taskList.includes(task));
+  profile.assigned = value.assigned === true || (value.assigned !== false && Object.values(profile.catches).some(ids => ids.length > 0));
+  profile.guideSeen = value.guideSeen === true;
   return profile;
 }
 
@@ -127,6 +132,13 @@ export class CatchLog {
     return this.writes;
   }
 
+  get assigned() { return this.profile.assigned; }
+  get guideSeen() { return this.profile.guideSeen; }
+  markGuideSeen() {
+    if (this.profile.guideSeen) return;
+    this.profile.guideSeen = true;
+    void this.save();
+  }
   get task() { return this.profile.task; }
   get rule() { return tasks[this.task]; }
   get oneDive() { return this.task === 'single' || this.task === 'quiet'; }
@@ -183,6 +195,7 @@ export class CatchLog {
 
   chooseTask(task: Task) {
     this.profile.task = task;
+    this.profile.assigned = true;
     if (this.taskFinished(task)) this.profile.catches[task] = [];
     void this.save();
   }

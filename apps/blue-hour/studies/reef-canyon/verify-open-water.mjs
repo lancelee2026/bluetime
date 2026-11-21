@@ -17,7 +17,7 @@ try {
     const request = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = callback => request(t => callback(t * 3));
   });
-  await page.goto('http://127.0.0.1:8772/');
+  await page.goto(process.env.REEF_URL || 'http://127.0.0.1:8772/');
   await page.waitForFunction(() => document.body.dataset.ready === 'true');
   const read = () => page.evaluate(() => ({ ...document.body.dataset }));
   const entry = await read();
@@ -25,7 +25,7 @@ try {
   const rise = async () => {
     await page.keyboard.down('e');
     try {
-      await page.waitForFunction(() => Number(document.body.dataset.position.split(',')[1]) > 2);
+      await page.waitForFunction(() => Number(document.body.dataset.position.split(',')[1]) > 9.12);
     } finally { await page.keyboard.up('e'); }
   };
   await rise();
@@ -57,8 +57,9 @@ try {
   const far = await descend();
   await page.screenshot({ path: resolve(evidence, 'open-far.png') });
   const reset = async () => {
-    await page.locator('#reset').click();
-    await page.waitForFunction(() => document.body.dataset.position.split(',')[2] === '17.00');
+    await page.reload();
+    await page.waitForFunction(() => document.body.dataset.ready === 'true');
+    assert.equal((await read()).position, entry.position);
   };
   await reset();
   await rise();
