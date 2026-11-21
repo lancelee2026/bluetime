@@ -2,6 +2,8 @@
 
 《蓝时》最新试玩切片是[海藻花园](apps/blue-hour/studies/reef-canyon/README.md)，包含开放海域自由游动、24 秒巡游、沉船湾、水下实录和水肺气泡。正式版旧入口、摄影与小红书分享代码保留在 [apps/blue-hour](apps/blue-hour/README.md)。两个入口独立构建。
 
+后续开发见 [包体、生态、浮潜与顶部避让计划](apps/blue-hour/docs/NEXT_ITERATION_PLAN.md)。
+
 ## 重建最新试玩包
 
 需要 Node.js 22.12 或以上、Python 3 与 Pillow、jpegtran，以及 zip/unzip。
