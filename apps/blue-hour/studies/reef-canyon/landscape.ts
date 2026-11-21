@@ -154,3 +154,17 @@ function animalResolve(p:TT.Vector3,r:number){
 
 export function collide(p:[number,number,number],previous:[number,number,number]=p,maxHeight=7){cursor.set(...previous);point.set(p[0],Math.min(maxHeight,p[1]),p[2]);const n=Math.max(1,Math.ceil(cursor.distanceTo(point)/.12));delta.subVectors(point,cursor).multiplyScalar(1/n);for(let step=0;step<n;step++){cursor.add(delta);for(let k=0;k<4;k++){animalResolve(cursor,.95);staticResolve(cursor,.95);}}p[0]=cursor.x;p[1]=cursor.y;p[2]=cursor.z;}
 export function meshClearance(p:[number,number,number],r=.94){probe.center.set(...p);probe.radius=r;triangles.length=0;tree.getSphereTriangles(probe,triangles);let depth=0;if(p[1]<floorAt(p[0],p[2])+r+.7)bedTriangles(probe.center,tri=>{tri.closestPointToPoint(probe.center,bedPoint);depth=Math.max(depth,r-bedPoint.distanceTo(probe.center));});for(const tri of triangles){tri.closestPointToPoint(probe.center,closest);depth=Math.max(depth,r-closest.distanceTo(probe.center));}return Math.max(depth,0);}
+
+const captureRay=new T.Ray();
+export function blocksCaptureView(source:[number,number,number], target:[number,number,number]){
+ const [x,y,z]=source,[tx,ty,tz]=target;
+ const length=Math.hypot(tx-x,ty-y,tz-z);
+ if(length<.001)return false;
+ for(const t of [.25,.5,.75]){
+  if(floorAt(x+(tx-x)*t,z+(tz-z)*t)>y+(ty-y)*t)return true;
+ }
+ captureRay.origin.set(x,y,z);
+ captureRay.direction.set((tx-x)/length,(ty-y)/length,(tz-z)/length);
+ const hit=tree.rayIntersect(captureRay);
+ return !!hit&&hit.distance<length-.08;
+}

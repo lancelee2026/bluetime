@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { transform } from 'esbuild';
+
+const source = await readFile(new URL('./catch-log.ts', import.meta.url), 'utf8');
+const {code}=await transform(source,{loader:'ts',format:'esm'});
+const { CatchLog, taskList } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+
+const storage = new Map();
+globalThis.window = { setTimeout };
+globalThis.localStorage = {
+  getItem(key) { return storage.get(key) ?? null; },
+  setItem(key, value) { storage.set(key, value); },
+};
+
+const log = new CatchLog();
+await log.load();
+assert.equal(taskList.length, 5);
+assert.equal(log.task, 'mixed');
+const first = log.finishDive(['c1','c1','bad-id']);
+assert.equal(first.gained,20);
+await first.saved;
+log.chooseTask('split');
+assert.equal(log.finishDive(['c1','s3','s4']).gained,0,'wrong side of the shallows');
+assert.equal(log.finishDive(['c2','s2','s5']).gained,115);
+log.chooseTask('mixed');
+assert.deepEqual(log.ids,['c1'],'switching away and back preserves unfinished work');
+const complete = log.finishDive(['c1','c2','c3','s1','s2','s3','s4','s5']);
+assert.equal(complete.gained,190);
+assert.equal(log.score,325);
+assert(log.bonuses.crab && log.bonuses.scallop);
+assert.equal(log.finishDive(['c2','s2']).gained,0,'task bonus and catches only settle once');
+log.chooseTask('trail');
+assert.equal(log.finishDive(['c1','c2','c3','s4']).gained,140);
+log.chooseTask('single');
+assert.equal(log.finishDive(['s1','s2']).gained,0);
+assert.deepEqual(log.ids,[],'a short dive cannot bank one-dive counts or points');
+assert.equal(log.finishDive(['s1','s2','s3']).gained,100);
+log.chooseTask('quiet');
+assert.equal(log.finishDive(['c1','s1','s2'],1).gained,0,'an escape invalidates a quiet dive');
+assert.equal(log.bonuses.endurance,false);
+const quiet = log.finishDive(['c1','s1','s2'],0);
+assert.equal(quiet.gained,130);
+await quiet.saved;
+assert.equal(log.bonuses.endurance,true);
+
+const reopened = new CatchLog();
+await reopened.load();
+assert.equal(reopened.task,'quiet');
+assert.equal(reopened.score,695);
+assert.equal(reopened.bonuses.endurance,true);
+log.chooseTask('quiet');
+assert.deepEqual(log.ids,[],'replay resets only the selected task');
+assert.equal(log.score,695);
+
+await log.finishDive([]).saved;
+const keys = [...storage.keys()];
+storage.set(keys[0],'{incomplete');
+const corrupt = new CatchLog();
+await corrupt.load();
+assert.equal(corrupt.canSave,false);
+await corrupt.finishDive(['c1','s1','s2']).saved;
+assert.equal(storage.get(keys[0]),'{incomplete','unreadable history is preserved');
+console.log('PASS five task rules, duplicate protection, independent progress, score and bonus effects, restore, corrupted save');

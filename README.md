@@ -1,6 +1,6 @@
 # 蓝时 · Blue Hour
 
-《蓝时》最新试玩切片是[海藻花园](apps/blue-hour/studies/reef-canyon/README.md)，包含开放海域自由游动、24 秒巡游、沉船湾、水下实录和水肺气泡。点「浅滩浮潜」可以从水面下潜，观察潮滩蟹和活扇贝，采集后上浮结算。沉船湾有章鱼。正式版旧入口、摄影与小红书分享代码保留在 [apps/blue-hour](apps/blue-hour/README.md)。两个入口独立构建。
+《蓝时》最新试玩切片是[海藻花园](apps/blue-hour/studies/reef-canyon/README.md)，包含开放海域自由游动、24 秒巡游、沉船湾、水下实录和水肺气泡。点「浅滩浮潜」，在水面用「任务」切换五种玩法。靠近后松手瞄准，捕捞按钮亮起就可收取。上浮结算积分和成就。沉船湾有章鱼。正式版旧入口、摄影与小红书分享代码保留在 [apps/blue-hour](apps/blue-hour/README.md)。两个入口独立构建。
 
 后续开发见 [包体、生态、浮潜与顶部避让计划](apps/blue-hour/docs/NEXT_ITERATION_PLAN.md)。
 

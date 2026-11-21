@@ -1,0 +1,189 @@
+export type CatchKind = 'crab' | 'scallop';
+export type Catch = { id: string; kind: CatchKind };
+export type CatchCounts = Record<CatchKind, number>;
+
+export const tasks = {
+  mixed: { title: '浅滩采集', goals: { crab: 3, scallop: 5 }, bonus: 100, detail: '螃蟹 3 只、扇贝 5 枚。可以分几潜完成。' },
+  trail: { title: '循迹找蟹', goals: { crab: 3, scallop: 0 }, bonus: 80, detail: '捞到 3 只受惊逃跑的螃蟹，顺着泥沙追。' },
+  single: { title: '一潜拾贝', goals: { crab: 0, scallop: 3 }, bonus: 70, detail: '一口气捞够 3 枚扇贝，再上浮。' },
+  quiet: { title: '轻潜捕捞', goals: { crab: 1, scallop: 2 }, bonus: 90, detail: '一潜捞 1 只螃蟹、2 枚扇贝，全程别惊跑生物。' },
+  split: { title: '礁脚寻获', goals: { crab: 1, scallop: 2 }, bonus: 75, detail: '到西侧礁脚捞 1 只螃蟹，再去东侧海草边捞 2 枚扇贝。' },
+} as const;
+export type Task = keyof typeof tasks;
+export const taskList: Task[] = ['mixed', 'trail', 'single', 'quiet', 'split'];
+export const points: CatchCounts = { crab: 20, scallop: 10 };
+export const names: Record<CatchKind, string> = { crab: '螃蟹', scallop: '扇贝' };
+
+
+const catches = /^[cs][1-9]\d?$/;
+const kindOf = (id: string): CatchKind => id[0] === 'c' ? 'crab' : 'scallop';
+const reefFoot = ['c2', 'c4', 's1', 's2', 's5', 's6'];
+
+export const awards = [
+  { title: '初有收获', description: '首次带回螃蟹或扇贝。', reward: '' },
+  { title: '悄悄靠近', description: '累计捕捞 3 只螃蟹。', reward: '游快一点也不容易惊跑螃蟹。' },
+  { title: '贝壳行家', description: '累计捕捞 5 枚扇贝。', reward: '捕捞扇贝的距离增加 0.4 米。' },
+  { title: '满载而归', description: '首次完成任意一种浅滩任务。', reward: '' },
+  { title: '轻潜高手', description: '完成「轻潜捕捞」。', reward: '每次下潜多 4 秒。' },
+] as const;
+
+type Profile = {
+  version: 2;
+  task: Task;
+  catches: Record<Task, string[]>;
+  totals: CatchCounts;
+  score: number;
+  tasks: number;
+  cleared: Task[];
+};
+
+const empty = (): Profile => ({ version: 2, task: 'mixed', catches: { mixed: [], trail: [], single: [], quiet: [], split: [] }, totals: { crab: 0, scallop: 0 }, score: 0, tasks: 0, cleared: [] });
+const key = 'blue-hour.snorkel.v1';
+type Host = {
+  getStorage?: (input: { key: string }) => Promise<{ data?: string | null }>;
+  setStorage?: (input: { key: string; data: string }) => Promise<unknown>;
+};
+
+function within<T>(promise: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error('Storage timed out')), 1300);
+    promise.then(value => {
+      clearTimeout(timer);
+      resolve(value);
+    }, error => {
+      clearTimeout(timer);
+      reject(error);
+    });
+  });
+}
+
+function parse(raw: string | null | undefined): Profile {
+  if (!raw) return empty();
+  const value = JSON.parse(raw);
+  const count = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+  const validIds = (ids: unknown): ids is string[] => Array.isArray(ids) &&
+    ids.length <= 24 && ids.every(id => typeof id === 'string' && catches.test(id));
+  if (!value || !count(value.score) || !count(value.tasks) || !count(value.totals?.crab) || !count(value.totals?.scallop)) {
+    throw new Error('Stored catch log is invalid');
+  }
+  const fresh = empty();
+  const profile: Profile = { ...fresh, totals: value.totals, score: value.score, tasks: value.tasks };
+  if (value.version === 1 && validIds(value.ids)) {
+    profile.catches.mixed = Array.from(new Set(value.ids));
+    return profile;
+  }
+  if (value.version !== 2 || !taskList.includes(value.task) ||
+      !(['mixed', 'trail', 'single'] as const).every(id => validIds(value.catches?.[id]))) throw new Error('Stored catch log is invalid');
+  profile.task = value.task;
+  for (const id of taskList) {
+    const ids = value.catches?.[id] ?? [];
+    if (!validIds(ids)) throw new Error('Stored catch log is invalid');
+    profile.catches[id] = Array.from(new Set(ids));
+  }
+  if (Array.isArray(value.cleared)) profile.cleared = value.cleared.filter((task: Task) => taskList.includes(task));
+  return profile;
+}
+
+export function countCatches(ids: readonly string[]): CatchCounts {
+  const totals: CatchCounts = { crab: 0, scallop: 0 };
+  for (const id of ids) totals[kindOf(id)]++;
+  return totals;
+}
+
+export function complete(totals: CatchCounts, goals: CatchCounts) {
+  return totals.crab >= goals.crab && totals.scallop >= goals.scallop;
+}
+
+export class CatchLog {
+  private profile = empty();
+  private writes: Promise<void> = Promise.resolve();
+  private host?: Host;
+  private inHost = false;
+  canSave = true;
+
+  async load() {
+    try {
+      const xhs = (window as Window & { xhs?: { miniTool?: Host } }).xhs;
+      this.inHost = !!xhs?.miniTool;
+      this.host = xhs?.miniTool;
+      const raw = this.inHost ? (await within(this.host!.getStorage!({ key }))).data : localStorage.getItem(key);
+      this.profile = parse(raw);
+    } catch {
+      this.canSave = false;
+    }
+  }
+
+  private save() {
+    const data = JSON.stringify(this.profile);
+    this.writes = this.writes.then(async () => {
+      if (!this.canSave) return;
+      try {
+        if (this.inHost) await within(this.host!.setStorage!({ key, data }));
+        else localStorage.setItem(key, data);
+      } catch {
+        this.canSave = false;
+      }
+    });
+    return this.writes;
+  }
+
+  get task() { return this.profile.task; }
+  get rule() { return tasks[this.task]; }
+  get oneDive() { return this.task === 'single' || this.task === 'quiet'; }
+  allows(id: string) { return this.task !== 'split' || reefFoot.includes(id); }
+  get ids() { return this.profile.catches[this.task]; }
+  get score() { return this.profile.score; }
+  get unlocked() {
+    const { totals, tasks } = this.profile;
+    return [totals.crab + totals.scallop > 0, totals.crab >= 3, totals.scallop >= 5, tasks > 0, this.profile.cleared.includes('quiet')];
+  }
+  get bonuses() {
+    const [,crab,scallop,,endurance] = this.unlocked;
+    return { crab, scallop, endurance };
+  }
+  get finished() { return complete(countCatches(this.ids), this.rule.goals); }
+
+  taskCounts(task: Task) { return countCatches(this.profile.catches[task]); }
+  taskFinished(task: Task) { return complete(this.taskCounts(task), tasks[task].goals); }
+
+  finishDive(ids: readonly string[], escapes = 0) {
+    const previousAwards = this.unlocked;
+    const wasFinished = this.finished;
+    const existing = new Set(this.ids);
+    const remaining = { ...this.rule.goals };
+    for (const id of this.ids) remaining[kindOf(id)]--;
+    const landed = [];
+    for (const id of new Set(ids)) {
+      if (!catches.test(id) || existing.has(id) || !this.allows(id)) continue;
+      const kind = kindOf(id);
+      if (remaining[kind] <= 0) continue;
+      remaining[kind]--;
+      landed.push(id);
+    }
+    const counts = countCatches(landed);
+    const startled = this.task === 'quiet' && escapes > 0;
+    const incomplete = this.oneDive && !complete(counts, this.rule.goals);
+    if (startled || incomplete) return { counts, gained: 0, task: false, incomplete, startled, unlocked: [], saved: this.writes };
+    if (landed.length) {
+      this.profile.catches[this.task].push(...landed);
+      this.profile.totals.crab += counts.crab;
+      this.profile.totals.scallop += counts.scallop;
+    }
+    const task = !wasFinished && this.finished;
+    const gained = counts.crab * points.crab + counts.scallop * points.scallop + (task ? this.rule.bonus : 0);
+    if (task) {
+      this.profile.tasks++;
+      if (!this.profile.cleared.includes(this.task)) this.profile.cleared.push(this.task);
+    }
+    this.profile.score += gained;
+    const unlocked = awards.filter((_, i) => !previousAwards[i] && this.unlocked[i]);
+    const saved = landed.length ? this.save() : this.writes;
+    return { counts, gained, task, incomplete, startled, unlocked, saved };
+  }
+
+  chooseTask(task: Task) {
+    this.profile.task = task;
+    if (this.taskFinished(task)) this.profile.catches[task] = [];
+    void this.save();
+  }
+}

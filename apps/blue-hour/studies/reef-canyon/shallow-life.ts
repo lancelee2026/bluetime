@@ -4,11 +4,19 @@ import type { View } from './engine';
 import { shallowSite } from './open-water';
 import { floorAt } from './landscape';
 import { Sediment } from './sediment';
+import { names, type Catch, type CatchKind } from './catch-log';
 
-type Kind = 'crab' | 'scallop';
+type Sighting = Catch & { point: [number, number, number] };
+type CaptureConditions = {
+  bonuses: Record<CatchKind, boolean>;
+  available: (kind: CatchKind, id: string) => boolean;
+  followTrail: boolean;
+  protectAll: boolean;
+  visible: (point: [number, number, number]) => boolean;
+};
 type Animal = {
-  kind: Kind;
-  name: string;
+  id: string;
+  kind: CatchKind;
   group: TT.Group;
   shell?: TT.Group;
   stride?: (time: number, effort: number) => void;
@@ -21,13 +29,19 @@ type Animal = {
   collected: boolean;
 };
 
-const placements: ReadonlyArray<readonly [Kind, number, number, number, number]> = [
-  ['crab', -.12, .28, .90, 2.90],
-  ['scallop', 1.65, -1.3, .90, .38],
-  ['crab', -3.0, -2.4, .83, 2.35],
-  ['scallop', 4.7, 2.0, .82, -.40],
-  ['scallop', -5.0, 1.5, .76, .80],
-  ['crab', 4.5, -5.4, .95, 1.30],
+const placements: ReadonlyArray<readonly [string, CatchKind, number, number, number, number]> = [
+  ['c1', 'crab', -.12, .28, .90, 2.90],
+  ['s1', 'scallop', 1.65, -1.3, .90, .38],
+  ['c2', 'crab', -3.0, -2.4, .83, 2.35],
+  ['s2', 'scallop', 4.7, 2.0, .82, -.40],
+  ['s3', 'scallop', -5.0, 1.5, .76, .80],
+  ['c3', 'crab', 4.5, -4.5, .95, 1.30],
+  ['c4', 'crab', -3.9, 4.35, .76, 1.05],
+  ['c5', 'crab', 3.6, .5, .86, -2.10],
+  ['s4', 'scallop', -1.55, 2.35, .79, -.34],
+  ['s5', 'scallop', 2.65, 4.85, .83, 1.67],
+  ['s6', 'scallop', 5.7, -.8, .87, 2.2],
+  ['s7', 'scallop', -2.0, -4.0, .79, 1.07],
 ];
 
 export class ShallowLife {
@@ -56,13 +70,13 @@ export class ShallowLife {
     const skirt = new T.SphereGeometry(1, 32, 14);
     this.geometries.push(skirt);
 
-    placements.forEach(([kind, dx, dz, size, yaw]) => {
+    placements.forEach(([id, kind, dx, dz, size, yaw]) => {
       const group = new T.Group();
       group.rotation.y = yaw;
       group.scale.setScalar(size);
       const x = shallowSite.x + dx, z = shallowSite.z + dz;
       const origin = new T.Vector3(x, floorAt(x, z), z);
-      const animal: Animal = { kind, name: kind === 'crab' ? '潮滩蟹' : '活扇贝', group, origin,
+      const animal: Animal = { id, kind, group, origin,
         from: origin.clone(), to: origin.clone(), start: -9, until: -9, collected: false, restYaw: yaw };
       if (kind === 'crab') {
         const posed = crab.clone();
@@ -115,15 +129,15 @@ export class ShallowLife {
     this.reset();
   }
 
-  reset() {
+  reset(previouslyCaught: readonly string[] = []) {
     this.active = undefined;
     this.footTime = this.lastDisturbance = -1;
     this.escapes = 0;
     this.lastEscape = '';
     this.sediment.clear();
     for (const animal of this.animals) {
-      animal.collected = false;
-      animal.group.visible = true;
+      animal.collected = previouslyCaught.includes(animal.id);
+      animal.group.visible = !animal.collected;
       animal.group.position.copy(animal.origin);
       animal.group.rotation.y = animal.restYaw;
       animal.start = animal.until = -9;
@@ -131,7 +145,7 @@ export class ShallowLife {
     }
   }
 
-  update(time: number, view: View, speed: number, hunting: boolean) {
+  update(time: number, view: View, speed: number, hunting: boolean, conditions?: CaptureConditions) {
     const [x,y,z] = view.pos;
     this.group.visible = Math.hypot(x-shallowSite.x, z-shallowSite.z) < 24;
     this.active = undefined;
@@ -143,9 +157,11 @@ export class ShallowLife {
         view.yaw+1.9);
     }
     this.direction.set(Math.sin(view.yaw)*Math.cos(view.pitch), Math.sin(view.pitch), -Math.cos(view.yaw)*Math.cos(view.pitch));
-    let best = 2.75;
+    let best = Infinity;
     for (const animal of this.animals) {
       if (animal.collected) continue;
+      const reward = conditions?.bonuses[animal.kind];
+      const canTake = hunting && (!conditions || conditions.available(animal.kind, animal.id));
       const p = animal.group.position;
       const progress = T.MathUtils.clamp((time-animal.start)/(animal.kind==='crab'?1.25:1.85),0,1);
       const moving = animal.start >= 0 && progress < 1;
@@ -160,7 +176,7 @@ export class ShallowLife {
       if (animal.shell) animal.shell.rotation.x = .012+.052*Math.pow(.5+.5*Math.sin(time*1.5),2)
         +(moving ? .43*Math.pow(.5+.5*Math.sin((time-animal.start)*21),2)*Math.sin(progress*Math.PI) : 0);
       const distance = Math.hypot(x-p.x,y-p.y-.13,z-p.z);
-      if (hunting && !moving && time > animal.until && distance < 1.64 && speed > .90) {
+      if ((canTake || (hunting && conditions?.protectAll)) && !moving && time > animal.until && distance < 1.64 && speed > (reward && animal.kind === 'crab' ? 1.12 : .90)) {
         const dx = p.x-x, dz = p.z-z, length = Math.max(.2,Math.hypot(dx,dz));
         const range = animal.kind==='crab'?1.65:1.27;
         animal.from.copy(p);
@@ -176,28 +192,37 @@ export class ShallowLife {
         this.sediment.disturb(this.origin.set(p.x,floorAt(p.x,p.z)+.09,p.z),time,48,heading);
         this.lastDisturbance = time;
         this.escapes++;
-        this.lastEscape=animal.name;
+        this.lastEscape=names[animal.kind];
         continue;
       }
-      if (!hunting || moving || speed > .62 || distance > best) continue;
+      const reach = reward && animal.kind === 'scallop' ? 3.15 : 2.75;
+      if (!canTake || moving || (conditions?.followTrail && !moved) || speed > .58 || distance > reach || distance > best) continue;
       const along = ((p.x-x)*this.direction.x+(p.y+.13-y)*this.direction.y+(p.z-z)*this.direction.z)/Math.max(distance,.001);
-      if (along < .73) continue;
+      if (along < .75 || (conditions && !conditions.visible([p.x, p.y + .11, p.z]))) continue;
       this.active = animal;
       best = distance;
     }
   }
 
-  get target() { return this.active?.name; }
+  get target(): Sighting | undefined {
+    const animal = this.active;
+    if (!animal) return undefined;
+    const { x, y, z } = animal.group.position;
+    return { id: animal.id, kind: animal.kind, point: [x, y + .11, z] };
+  }
+
 
   wasStartled(time: number) { return this.lastDisturbance >= 0 && time-this.lastDisturbance < 2.3; }
 
-  collect() {
+  collect(time: number) {
     const active = this.active;
     if (!active) return undefined;
     this.active = undefined;
     active.collected = true;
     active.group.visible = false;
-    return active.name;
+    const p = active.group.position;
+    this.sediment.disturb(this.origin.set(p.x, floorAt(p.x, p.z) + .06, p.z), time, 7);
+    return { id: active.id, kind: active.kind };
   }
 
   dispose() {
