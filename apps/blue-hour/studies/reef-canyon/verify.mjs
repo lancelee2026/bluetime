@@ -30,7 +30,7 @@ try{
   });
   const start=Date.now();await page.goto(base);await page.waitForFunction(()=>document.body.dataset.ready==='true',{},{timeout:30000});samples.push({name,readyMs:Date.now()-start,entry:await page.evaluate(()=>({...document.body.dataset}))});await page.screenshot({path:resolve(root,'entry-'+name+'.png')});
   assert.equal(await page.evaluate(()=>window.diveSoundTest.length),0,'sound must wait for a user gesture');
-  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert.equal(await page.evaluate(()=>Array.from(document.querySelectorAll('button')).some(b=>b.getBoundingClientRect().width<44||b.getBoundingClientRect().height<44)),false);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert.equal(await page.evaluate(()=>Array.from(document.querySelectorAll('button')).some(b=>b.getClientRects().length>0&&(b.getBoundingClientRect().width<44||b.getBoundingClientRect().height<44))),false);
   if(name==='wide'){
    await page.locator('.brand').click();assert(await page.locator('#credits').isVisible());
    await page.getByRole('link',{name:'返回海底'}).click();assert(!await page.locator('#credits').isVisible());
@@ -50,6 +50,7 @@ try{
   await page.waitForTimeout(7800);
   await page.screenshot({path:resolve(root,'mid-'+name+'.png')});await page.waitForFunction(()=>document.querySelector('#tour').textContent==='重新巡游',{},{timeout:23000});await page.waitForTimeout(100);samples.push({name,end:await page.evaluate(()=>({...document.body.dataset}))});await page.screenshot({path:resolve(root,'tour-end-'+name+'.png')});const still=await page.locator('body').getAttribute('data-frame');await page.waitForTimeout(400);assert.equal(await page.locator('body').getAttribute('data-frame'),still,'tour ends without continuous GPU drawing');
   assert.equal(await page.locator('.caption h1').textContent(),'沉船湾');
+  assert.equal(await page.locator('body').getAttribute('data-octopus'),'true','the ordinary tour reaches the octopus habitat');
   if(name==='wide'){
    const sources=await page.evaluate(()=>window.diveSoundTest);
    const [ambient,...breaths]=sources;

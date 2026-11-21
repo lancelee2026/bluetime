@@ -20,13 +20,20 @@ function field(x: number, z: number) {
     mix(hash(ix, iz + 1), hash(ix + 1, iz + 1), a), b);
 }
 
+export const shallowSite = { x: 87, z: 54, waterline: 9 } as const;
+
 export function bedVertex(x: number, z: number) {
   const shelves = field(x * .029 + 8.6, z * .031 - 3.4);
   const dunes = field(x * .102, z * .094);
   const gravel = field(x * .28 - 6.2, z * .31 + 4.3);
   const ridge = Math.sin(x * .22 + z * .15 + 2.2 * dunes);
-  return -15.1 + (shelves - .5) * 6.5 + (dunes - .5) * 2.7
+  const deep = -15.1 + (shelves - .5) * 6.5 + (dunes - .5) * 2.7
     + (gravel - .5) * .62 + ridge * .44;
+  const distance = Math.hypot(x-shallowSite.x, z-shallowSite.z);
+  if (distance >= 25) return deep;
+  const falloff = Math.max(0, (distance - 11) / 14);
+  const shelf = 5.94 + (dunes - .5) * .40 + (gravel - .5) * .31 + ridge * .10;
+  return mix(shelf, deep, falloff * falloff * (3 - 2 * falloff));
 }
 
 export function bedHeight(x: number, z: number) {
@@ -174,5 +181,18 @@ export function sectorPlants(tx: number, tz: number): HabitatPlant[] {
       add('seagrass', -.35, 4.25, (larger ? .98 : 1.20) + sample(8) * .47, 19);
     }
   }
+  const fringe: ReadonlyArray<readonly [number, number, HabitatKind, number]> = [
+    [-1.33,1.25,'seagrass',1.19], [1.58,1.72,'seagrass',1.23], [-1.84,-.1,'seagrass',1.41],
+    [-2.8,1.1,'seagrass',1.32], [-1.9,-1.3,'seagrass',1.1], [-3.3,-3.8,'kelp',.83],
+    [-2.7,-4.6,'grooved',.57], [-1.6,-6.3,'seagrass',1.45], [2.8,1.4,'seagrass',1.19],
+    [3.15,-.75,'seagrass',1.4], [2.4,-3.7,'seagrass',1.18], [3.3,-4.2,'kelp',.93],
+    [3,-6.0,'branching',.59], [-4.4,-2.5,'seagrass',1.25], [5.2,-3.9,'seagrass',1.5],
+    [.8,-7.8,'seagrass',1.6], [4.1,.35,'seagrass',1.05], [-2.4,-6.9,'kelp',.84],
+  ];
+  fringe.forEach(([dx,dz,kind,scale],i)=>{
+    const x=shallowSite.x+dx,z=shallowSite.z+dz;
+    if(Math.floor(x/tileSize)===tx&&Math.floor(z/tileSize)===tz)
+      plants.push({x,z,kind,scale,turn:i*1.74,variety:i%3});
+  });
   return plants;
 }

@@ -6,11 +6,14 @@ import { fileURLToPath } from 'node:url';
 
 const here=dirname(fileURLToPath(import.meta.url));
 const output=resolve(here,'../../../../dist/visual-lab');
-execFileSync(process.execPath,[resolve(here,'build.mjs'),'--compact'],{stdio:'inherit'});
+const sandTrial=process.argv.includes('--sand-trial');
+const name=sandTrial?'reef-canyon-sand-trial':'reef-canyon-preview';
+const bundle=sandTrial?'reef-canyon-sand-trial':'reef-canyon-compact';
+execFileSync(process.execPath,[resolve(here,'build.mjs'),sandTrial?'--sand-trial':'--compact'],{stdio:'inherit'});
 const staging=await mkdtemp(resolve(output,'.reef-zip-'));
 try{
   const candidate=resolve(staging,'upload.zip');
-  execFileSync('zip',['-q','-X','-9','-r',candidate,'.'],{cwd:resolve(output,'reef-canyon-compact')});
+  execFileSync('zip',['-q','-X','-9','-r',candidate,'.'],{cwd:resolve(output,bundle)});
   execFileSync('unzip',['-qt',candidate]);
   const entries=execFileSync('unzip',['-Z1',candidate],{encoding:'utf8'}).trim().split('\n')
     .filter(file=>!file.endsWith('/'));
@@ -21,11 +24,11 @@ try{
   }
   const bytes=await readFile(candidate);
   if(bytes.length>=10_000_000)throw new Error(`ZIP 为 ${bytes.length} B，未低于 10 MB。`);
-  const path=resolve(output,'reef-canyon-preview.zip');
+  const path=resolve(output,name+'.zip');
   const sha256=createHash('sha256').update(bytes).digest('hex');
   await rename(candidate,path);
-  await writeFile(resolve(output,'reef-canyon-preview.json'),JSON.stringify({
-    filename:'reef-canyon-preview.zip',bytes:bytes.length,sha256,files:entries.length,
+  await writeFile(resolve(output,name+'.json'),JSON.stringify({
+    filename:name+'.zip',bytes:bytes.length,sha256,files:entries.length,
   },null,2)+'\n');
   console.log(JSON.stringify({path,bytes:bytes.length,sha256,files:entries.length},null,2));
 }finally{

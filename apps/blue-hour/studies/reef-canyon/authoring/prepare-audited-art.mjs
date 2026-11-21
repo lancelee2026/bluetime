@@ -21,6 +21,7 @@ const specs={
   herring:{length:1.08,faces:1020,rotation:[0,Math.PI,0],excludeChart:true},
   tang:{length:1.08,faces:5600},
   butterfly:{length:1.08,faces:3688,rotation:[0,Math.PI,0]},
+  crab:{length:.66,faces:5400,textureSize:768,rooted:true,excludeChart:true,rawOrientation:true,rotation:[-Math.PI/2,0,0],tolerance:.009,normalMatch:.028},
   urchin:{length:.27,faces:10500,textureSize:2048,rooted:true,tolerance:.010},
   wreck:{length:1.67,faces:15400,textureSize:2048,rooted:true,tolerance:.005,wreckCrop:true},
   branching:{length:1.18,faces:10500,farFaces:1900,textureSize:2048,rooted:true,excludeMaterial:1,tolerance:.018,normalMatch:.020},

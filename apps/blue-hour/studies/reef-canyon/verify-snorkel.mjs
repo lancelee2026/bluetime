@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
+import { mkdir } from 'node:fs/promises';
+import { chromium } from 'playwright';
+import { browserLaunchOptions } from '../../../../scripts/lib/factory.mjs';
+
+const evidence = resolve(process.env.REEF_EVIDENCE || 'evidence/snorkel');
+await mkdir(evidence,{recursive:true});
+const browser = await chromium.launch(await browserLaunchOptions());
+try {
+  const page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,hasTouch:true,isMobile:true});
+  const runtimeErrors=[];
+  page.on('pageerror', error=>runtimeErrors.push(error.message));
+  page.on('console',message=>{if(message.type()==='error'&&!message.text().includes('404'))runtimeErrors.push(message.text());});
+  await page.addInitScript(()=>{
+    let first=true;
+    window.xhs={miniTool:{getWindowInfo:async()=>{
+      if(first){first=false;return {safeArea:{top:49},menuButtons:{capsule:{width:94,height:39,bottom:129}}};}
+      return {safeArea:{top:49},statusBarHeight:58,menuButtons:{capsule:{width:0,height:0,bottom:101},back:{width:42,height:42,bottom:143}}};
+    }}};
+  });
+  await page.goto(process.env.REEF_URL || 'http://127.0.0.1:8873/');
+  await page.waitForFunction(()=>document.body.dataset.ready==='true');
+  for(const selector of ['.head .brand','#depth','#sound']) assert((await page.locator(selector).boundingBox()).y>=143,selector);
+  await page.setViewportSize({width:378,height:820});
+  await page.waitForFunction(()=>document.documentElement.style.getPropertyValue('--host-top')==='157px');
+  await page.locator('.head .brand').click();
+  assert((await page.locator('#credits-title').boundingBox()).y>=157);
+  await page.getByText('返回海底',{exact:true}).click();
+  assert.equal(await page.locator('#credits').isVisible(),false);
+  const phase = async value => {
+    await page.waitForFunction(value=>document.body.dataset.snorkel===value,value);
+    assert.equal(await page.evaluate(()=>Array.from(document.querySelectorAll('button')).some(button=>{
+      const rect=button.getBoundingClientRect();
+      return button.getClientRects().length && (rect.width<44 || rect.height<44);
+    })),false);
+  };
+  await page.getByRole('button',{name:'浅滩浮潜'}).click();
+  await phase('surface');
+  await page.screenshot({path:resolve(evidence,'shallow-surface.jpg')});
+  await page.getByRole('button',{name:'潜下去'}).click();
+  await phase('underwater');
+  await page.screenshot({path:resolve(evidence,'shallow-underwater.jpg')});
+  await page.keyboard.down('w');
+  await page.waitForFunction(()=>Number(document.body.dataset.escapes)>=1,undefined,{timeout:10000});
+  await page.keyboard.up('w');
+  assert.equal(await page.evaluate(()=>document.body.dataset.lastEscape),'潮滩蟹');
+  const disturbedAt=Number(await page.locator('body').getAttribute('data-simulation-time'));
+  await page.waitForFunction(time=>Number(document.body.dataset.simulationTime)>time+.40,disturbedAt);
+  await page.screenshot({path:resolve(evidence,'sediment.jpg')});
+  await page.getByRole('button',{name:'上浮'}).click();
+  await phase('result');
+  await page.getByText('这次空手回到水面',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'再潜一次'}).click();
+  await phase('surface');
+  assert.equal(await page.evaluate(()=>document.body.dataset.escapes),'0');
+  await page.getByRole('button',{name:'潜下去'}).click();
+  await phase('underwater');
+  await page.keyboard.down('w');
+  await page.waitForFunction(()=>Number(document.body.dataset.position.split(',')[2])<56.55);
+  await page.keyboard.up('w');
+  const catchable=page.getByRole('button',{name:/^拾取/});
+  await catchable.waitFor();
+  await page.screenshot({path:resolve(evidence,'catch-ready.jpg')});
+  await catchable.click();
+  assert.equal(await catchable.isVisible(),false);
+  await page.getByRole('button',{name:'上浮'}).click();
+  await phase('result');
+  await page.getByText(/这次找到了一只/).waitFor();
+  await page.screenshot({path:resolve(evidence,'catch-complete.jpg')});
+  await page.getByRole('button',{name:'再潜一次'}).click();
+  await phase('surface');
+  await page.keyboard.down('d');
+  await page.waitForFunction(()=>Number(document.body.dataset.position.split(',')[0])>88.58);
+  await page.keyboard.up('d');
+  await page.getByRole('button',{name:'潜下去'}).click();
+  await phase('underwater');
+  await page.keyboard.down('w');
+  await page.waitForFunction(()=>Number(document.body.dataset.position.split(',')[2])<54.42);
+  await page.keyboard.up('w');
+  await page.getByRole('button',{name:'拾取活扇贝'}).waitFor();
+  await page.screenshot({path:resolve(evidence,'live-scallop.jpg')});
+  await page.keyboard.down('w');
+  await page.waitForFunction(()=>document.body.dataset.lastEscape==='活扇贝',undefined,{timeout:5000});
+  await page.keyboard.up('w');
+  assert(Number(await page.locator('body').getAttribute('data-sediment'))>=48);
+  await page.getByRole('button',{name:'回花园'}).click();
+  await phase('reef');
+  assert.equal(await page.getByRole('button',{name:'沿花园巡游'}).isVisible(),true);
+  assert.deepEqual(runtimeErrors,[]);
+  console.log('PASS capsule/legacy resize and credits, dive, escape and sediment, retry, capture, ascent result, return to garden');
+} finally { await browser.close(); }

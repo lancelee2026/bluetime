@@ -1,5 +1,6 @@
 import * as T from 'three';
 import type * as TT from '../../node_modules/@types/three/index';
+import { shallowSite } from './open-water';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { movingVolumes, rockField, sandFloor, steerAboveReef, swimmerExtent } from './landscape';
 import { tileSize, type HabitatPlant } from './open-water';
@@ -107,6 +108,7 @@ export class SeaLife {
     }
     const parts:TT.BufferGeometry[]=[], shells:TT.BufferGeometry[]=[], stars:TT.BufferGeometry[]=[];
     for(const [kind,x,z,scale,turn] of objects){
+      if(Math.hypot(x-shallowSite.x,z-shallowSite.z)<6.3)continue;
       const y=sandFloor(x,z);
       if(rockField(x,y+.25,z)<.42)continue;
       this.groundNormal.set(sandFloor(x-.25,z)-sandFloor(x+.25,z),.5,sandFloor(x,z-.25)-sandFloor(x,z+.25)).normalize();

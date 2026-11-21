@@ -86,5 +86,13 @@
     "source": "https://sketchfab.com/3d-models/point-reyes-shipwreck-marin-county-b93140adf486475db064eab7da4a675a",
     "download": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-028/b93140adf486475db064eab7da4a675a.glb",
     "sha256": "f8126d7f0b7df7612af2b02f8f39dd74ffb7993aa9bfc8aed381997880d2c972"
+  },
+  "crab": {
+    "title": "Mudflat crab (Chasmagnathus convexus), male",
+    "creator": "ffish.asia / floraZia.com",
+    "license": "CC-BY-4.0",
+    "source": "https://sketchfab.com/3d-models/cc0-mudflat-crab-c-convexus-18274b2d31cb4c58aba07c5f9c6fa950",
+    "download": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-138/18274b2d31cb4c58aba07c5f9c6fa950.glb",
+    "sha256": "ea6cb330576fdbbf0845bde94a2332a3538bba542a4a8dfa7b14c50e80dd9e49"
   }
 }

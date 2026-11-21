@@ -257,6 +257,11 @@ export class DiverBubbles {
     this.nextBreath=time+4.65+Math.random()*1.5;
   }
 
+  reset(){
+    this.clear();
+    this.previousTime=-1;
+  }
+
   private clear(){
     const events=this.mesh.geometry.attributes.bubbleEvent;
     for(let i=0;i<maximumBubbles;i++)events.setX(i,-40);

@@ -8,8 +8,9 @@ import { compactMeshes } from './authoring/pack-preview-meshes.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url));
 const app=resolve(here,'../..');
-const compact=process.argv.includes('--compact');
-const out=resolve(app,'../../dist/visual-lab',compact?'reef-canyon-compact':'reef-canyon');
+const sandTrial=process.argv.includes('--sand-trial');
+const compact=sandTrial||process.argv.includes('--compact');
+const out=resolve(app,'../../dist/visual-lab',sandTrial?'reef-canyon-sand-trial':compact?'reef-canyon-compact':'reef-canyon');
 const textureDir=resolve(out,'assets/textures');
 const profiles=compact?JSON.parse(await readFile(resolve(here,'compact-textures.json'),'utf8')):{};
 const textureAssets={};
@@ -18,7 +19,7 @@ const kelpAtlas='living-tissue-atlas.jpg';
 const groups=[
   [resolve(app,'public/assets/textures'),['caustics.png','turtle.jpg','fish.jpg','living-tissue-atlas.jpg','gravel.jpg']],
   [resolve(here,'wildlife-textures'),[
-    'dolphin-color.jpg','dolphin-normal.jpg','conch-color.jpg','conch-normal.jpg',
+    'crab-color.jpg','dolphin-color.jpg','dolphin-normal.jpg','conch-color.jpg','conch-normal.jpg',
     'benthic-color.jpg','wreck-color.jpg','star-color.jpg','branching-color.jpg','massive-color.jpg',
     'herring-color.jpg','butterfly-color.png','butterfly-normal.jpg','tang-color.png',
     'urchin-color.jpg','abalone-color.jpg','eel-color.jpg','eel-normal.jpg',
@@ -33,7 +34,12 @@ await rm(out,{recursive:true,force:true});
 await mkdir(textureDir,{recursive:true});
 for(const [directory,names] of groups)for(const name of names){
   const source=resolve(directory,name);
-  if(compact&&name===kelpAtlas){
+  if(sandTrial&&name==='reef-sand-color.jpg'){
+    const target='reef-sand-color.webp';
+    const trial=spawnSync('python3',[resolve(here,'authoring/sand-trial.py'),source,resolve(textureDir,target)],{encoding:'utf8'});
+    if(trial.status!==0)throw new Error(trial.stderr||String(trial.error));
+    textureAssets[name]=target;
+  }else if(compact&&name===kelpAtlas){
     // Keep the sampled quadrant at its original texel density without recompressing its JPEG blocks.
     const crop=spawnSync('jpegtran',['-copy','none','-optimize','-crop','512x512+0+0',source],{
       maxBuffer:2*1024*1024,
@@ -55,17 +61,24 @@ if(encodes.length>0){
   if(conversion.status!==0)throw new Error(conversion.stderr||String(conversion.error));
 }
 
+if(compact){
+  const optimization=spawnSync('python3',[resolve(here,'authoring/optimize-preview-jpegs.py'),textureDir],{encoding:'utf8'});
+  if(optimization.status!==0)throw new Error(optimization.stderr||String(optimization.error));
+}
+
 const scriptPath=compact?'reef.js':'assets/study.js';
 const stylesheetPath=scriptPath.replace(/\.js$/,'.css');
 const threeLicense=await readFile(resolve(app,'node_modules/three/LICENSE'),'utf8');
 const coldSmokeLicense=await readFile(resolve(here,'third-party/cold-smoke-LICENSE.md'),'utf8');
+const inflateLicense=compact?await readFile(resolve(app,'../../node_modules/fflate/LICENSE'),'utf8'):'';
 await build({
   entryPoints:[resolve(here,'main.ts')],bundle:true,minify:true,target:['chrome61'],
   format:'iife',outfile:resolve(out,scriptPath),legalComments:'none',
-  banner:{js:'/* '+threeLicense+'\n'+coldSmokeLicense+' */'},
+  banner:{js:'/* '+threeLicense+'\n'+coldSmokeLicense+'\n'+inflateLicense+' */'},
   define:{
     REEF_TEXTURE_ASSETS:JSON.stringify(textureAssets),
     REEF_CROP_KELP_ATLAS:JSON.stringify(compact),
+    REEF_SAND_TRIAL:JSON.stringify(sandTrial),
   },
   plugins:compact?[await compactMeshes(here)]:[],
 });

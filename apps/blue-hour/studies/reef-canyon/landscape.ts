@@ -11,7 +11,7 @@ export const sandFloor=floorAt;
 export const rockSpecs=[
  [-13,-1,5.0,4.7,6.0,.3], [13,-6,5.4,3.2,6.5,-.2],[-15,-23,5.8,4.0,7.2,.5],[16,-31,7.0,3.5,7.7,-.3],
  [0,-42,4.8,2.6,4.2,.4],[-17,-51,6.1,4.2,6.5,-.2],[18,-59,5.5,2.8,6.5,.7],[-8,-76,8.0,3.4,6.5,.2],
- [23,14,6.0,4.0,6.5,-.5],[-25,21,7.0,4.5,8.0,.3],[26,-84,8.0,4.8,10.0,.6]
+ [23,14,6.0,4.0,6.5,-.5],[-25,21,7.0,4.5,8.0,.3],[26,-84,8.0,4.8,10.0,.6], [82.8,47.4,2.7,1.1,3.3,.3], [91.1,46.4,2.6,1.5,3.0,-.2]
 ];
 export interface Solid {
  center:TT.Vector3;
@@ -152,5 +152,5 @@ function animalResolve(p:TT.Vector3,r:number){
  }
 }
 
-export function collide(p:[number,number,number],previous:[number,number,number]=p){cursor.set(...previous);point.set(p[0],Math.min(7.0,p[1]),p[2]);const n=Math.max(1,Math.ceil(cursor.distanceTo(point)/.12));delta.subVectors(point,cursor).multiplyScalar(1/n);for(let step=0;step<n;step++){cursor.add(delta);for(let k=0;k<4;k++){animalResolve(cursor,.95);staticResolve(cursor,.95);}}p[0]=cursor.x;p[1]=cursor.y;p[2]=cursor.z;}
+export function collide(p:[number,number,number],previous:[number,number,number]=p,maxHeight=7){cursor.set(...previous);point.set(p[0],Math.min(maxHeight,p[1]),p[2]);const n=Math.max(1,Math.ceil(cursor.distanceTo(point)/.12));delta.subVectors(point,cursor).multiplyScalar(1/n);for(let step=0;step<n;step++){cursor.add(delta);for(let k=0;k<4;k++){animalResolve(cursor,.95);staticResolve(cursor,.95);}}p[0]=cursor.x;p[1]=cursor.y;p[2]=cursor.z;}
 export function meshClearance(p:[number,number,number],r=.94){probe.center.set(...p);probe.radius=r;triangles.length=0;tree.getSphereTriangles(probe,triangles);let depth=0;if(p[1]<floorAt(p[0],p[2])+r+.7)bedTriangles(probe.center,tri=>{tri.closestPointToPoint(probe.center,bedPoint);depth=Math.max(depth,r-bedPoint.distanceTo(probe.center));});for(const tri of triangles){tri.closestPointToPoint(probe.center,closest);depth=Math.max(depth,r-closest.distanceTo(probe.center));}return Math.max(depth,0);}

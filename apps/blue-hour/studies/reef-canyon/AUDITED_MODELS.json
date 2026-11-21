@@ -76,5 +76,11 @@
     "sourceFaces": 136426,
     "triangles": 15371,
     "vertices": 16131
+  },
+  {
+    "name": "crab",
+    "sourceFaces": 716864,
+    "triangles": 5382,
+    "vertices": 5223
   }
 ]

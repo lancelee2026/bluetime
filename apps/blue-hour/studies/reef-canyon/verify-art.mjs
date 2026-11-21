@@ -19,6 +19,9 @@ const additions=args.includes('--additions');
 const anemones=args.includes('--anemones');
 const textureReview=args.includes('--texture-review');
 const compact=args.includes('--compact');
+const sandTrial=args.includes('--sand-trial');
+const sandOnly=args.includes('--sand-only');
+const snorkelFauna=args.includes('--snorkel-fauna');
 const baseline=args.includes('--baseline');
 const origin=new URL(process.env.REEF_URL||'http://127.0.0.1:8772/');
 const evidence=resolve(args.find(arg=>!arg.startsWith('--'))||resolve(here,spread?'evidence/habitats':discoveries?'evidence/discoveries':materials?'evidence/materials':benthic?'evidence/benthic':swimmers?'evidence/swimmers':additions?'evidence/additions':anemones?'evidence/anemones':'evidence/art'));
@@ -53,7 +56,12 @@ import {jellySites} from './moon-jellies';
     scallop:[-.15,6.7,.07,.52],cucumber:[3.7,4.5,.16,.87]};
   const animals:Record<string,any>={turtle:rr.turtle,dolphin:life.dolphin[0],clown:rr.fish[1],
     tang:life.reefFish[0],butterfly:life.reefFish[1]};
-  if(kind==='wreck'||kind==='wreck-hull'){
+  if(kind==='crab'||kind==='live-scallop'||kind==='octopus'){
+    const group=kind==='octopus'?rr.octopus.group:rr.shallow.group.children[kind==='crab'?0:1];
+    subject=group.position.clone().add(new T.Vector3(0,kind==='octopus'?.24:.10,0));
+    offset=new T.Vector3(side*(kind==='octopus'?1.05:.45),kind==='octopus'?.80:1.36,side*1.65);
+    diameter=kind==='octopus'?2.1:.75;
+  }else if(kind==='wreck'||kind==='wreck-hull'){
     const bounds=rr.wreck.geometry.boundingBox;
     subject=bounds.getCenter(new T.Vector3());
     if(kind==='wreck-hull'){
@@ -153,6 +161,10 @@ import {jellySites} from './moon-jellies';
   view.pos=subject.clone().add(offset).toArray();
   if(kind==='open-water'||kind.startsWith('wreck')||kind.startsWith('jelly'))for(let i=0;i<25;i++)renderer.advance(t,view);
   collide(view.pos);
+  if(kind==='crab'||kind==='live-scallop'||kind==='octopus') {
+    rr.shallow.update(t,view,0,false);
+    for(let i=0;i<25;i++)renderer.advance(t,view);
+  }
   if(kind.startsWith('anemone'))for(let i=0;i<25;i++)renderer.advance(t,view);
   const delta=subject.clone().sub(new T.Vector3(...view.pos));
   view.yaw=Math.atan2(delta.x,-delta.z);view.pitch=Math.atan2(delta.y,Math.hypot(delta.x,delta.z));
@@ -293,6 +305,7 @@ const bundle=await build({
       Object.fromEntries(Object.keys(JSON.parse(await readFile(resolve(here,'compact-textures.json'),'utf8')))
         .map(name=>[name,name.replace(/\.[^.]+$/,'.webp')])):{}),
     REEF_CROP_KELP_ATLAS:JSON.stringify(compact),
+    REEF_SAND_TRIAL:JSON.stringify(sandTrial),
   },
   plugins:compact?[await compactMeshes(here)]:[],
 });
@@ -324,7 +337,7 @@ try{
     console.log({overlaps,centers,samples:samples.length});
     process.exitCode=0;
   }else{
-  const names=spread?['entry','route','east','west','shelf','distant']:
+  const names=sandOnly?['sand']:snorkelFauna?['crab','live-scallop','octopus']:spread?['entry','route','east','west','shelf','distant']:
     textureReview?['rock','sand','wreck-hull','kelp','branching-coral','star','abalone','urchin','tang','butterfly','turtle']:
     discoveries?['urchin','abalone','eel','bubbles']:
     materials?['star','coral','branching-coral','rock','sand','kelp']:
@@ -337,7 +350,7 @@ try{
     for(const view of spread?['play']:textureReview?['near']:['near','reverse','play']){
       const pose=await page.evaluate(([kind,view])=>window.__inspectArt(kind,view==='reverse'?-1:1,view!=='play'),[name,view]);
       assert(pose.clearance<.002,name+' '+view);
-      if(textureReview)await page.screenshot({path:resolve(evidence,`${name}-${view}.png`)});
+      if(textureReview||sandOnly||snorkelFauna)await page.screenshot({path:resolve(evidence,`${name}-${view}.png`)});
       else await page.screenshot({path:resolve(evidence,`${name}-${view}.jpg`),type:'jpeg',quality:88});
       views.push({name,view,...pose});
     }

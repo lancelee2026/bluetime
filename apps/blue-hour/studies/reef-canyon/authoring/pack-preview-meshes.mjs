@@ -1,6 +1,8 @@
 import { transform } from 'esbuild';
+import { deflateRawSync } from 'node:zlib';
+import { inflateSync } from 'fflate';
 import { readFile } from 'node:fs/promises';
-import { basename, resolve } from 'node:path';
+import { resolve } from 'node:path';
 
 async function readModule(path){
   const source=await readFile(path,'utf8');
@@ -58,15 +60,50 @@ export async function compactMeshes(directory){
       .map(([name,model])=>[name,pack(model)]))},
     'wildlife-assets.ts':{dolphinModel:packWildlife(dolphinModel),conchModel:packWildlife(conchModel)},
   };
+  replacements['scuba-recording.ts']=await readModule(resolve(directory,'scuba-recording.ts'));
+  replacements['reef-profiles.ts']=await readModule(resolve(directory,'reef-profiles.ts'));
+  const ranges=[];
+  const blocks=[];
+  let offset=0;
+  const origins=new Map(Object.entries(replacements).map(([file,bindings])=>{
+    const source=Object.entries(bindings).map(([name,value])=>
+      'export const '+name+'='+JSON.stringify(value)+';').join('\n');
+    const contents=source.replace(/"([A-Za-z0-9+/]{1500,}={0,2})"/g,(literal,encoded)=>{
+      const bytes=Buffer.from(encoded,'base64');
+      if(bytes.toString('base64')!==encoded)return literal;
+      const id=ranges.length;
+      ranges.push([offset,bytes.length]);
+      blocks.push(bytes);
+      offset+=bytes.length;
+      return 'payload('+id+')';
+    });
+    return [resolve(directory,file),'import { payload } from "blue-hour-payload";\n'+contents];
+  }));
+  const raw=Buffer.concat(blocks);
+  const compressed=deflateRawSync(raw,{level:9});
+  if(!raw.equals(Buffer.from(inflateSync(compressed))))throw Error('Asset payload did not round trip');
+  const payload=`
+    import { inflateSync } from 'fflate';
+    const source=${JSON.stringify(compressed.toString('base64'))};
+    const ranges=${JSON.stringify(ranges)};
+    let pool, pending=ranges.length;
+    export function payload(i) {
+      if(!pool)pool=inflateSync(Uint8Array.from(atob(source),ch=>ch.charCodeAt(0)));
+      const [start,length]=ranges[i];
+      let binary='';
+      for(let p=start;p<start+length;p+=8192)
+        binary+=String.fromCharCode.apply(null,pool.subarray(p,Math.min(start+length,p+8192)));
+      if(--pending===0)pool=undefined;
+      return btoa(binary);
+    }`;
   return {
     name:'compact-reef-meshes',
     setup(build){
-      build.onLoad({filter:/(^|\/)(assets|audited-models|wildlife-assets)\.ts$/},({path})=>{
-        const bindings=replacements[basename(path)];
-        if(!bindings||path!==resolve(directory,basename(path)))return;
-        const contents=Object.entries(bindings).map(([name,value])=>
-          'export const '+name+'='+JSON.stringify(value)+';').join('\n');
-        return {contents,loader:'ts',resolveDir:directory};
+      build.onResolve({filter:/^blue-hour-payload$/},()=>({path:'assets',namespace:'blue-hour-payload'}));
+      build.onLoad({filter:/^assets$/,namespace:'blue-hour-payload'},()=>({contents:payload,resolveDir:directory}));
+      build.onLoad({filter:/\.ts$/},({path})=>{
+        const contents=origins.get(path);
+        if(contents)return {contents,loader:'ts',resolveDir:directory};
       });
     },
   };
