@@ -16,6 +16,7 @@ const materials=args.includes('--materials');
 const benthic=args.includes('--benthic');
 const swimmers=args.includes('--swimmers');
 const motion=args.includes('--motion');
+const dolphinStroke=args.includes('--dolphin-stroke');
 const additions=args.includes('--additions');
 const anemones=args.includes('--anemones');
 const textureReview=args.includes('--texture-review');
@@ -441,6 +442,52 @@ let runningFoamShader:string|undefined;
   renderer.render(view,time,false);
   document.querySelector('#depth')!.textContent=(9-eye.y).toFixed(1)+' m';
 };
+let dolphinEye:T.Vector3|undefined,dolphinAim:T.Vector3|undefined;
+(window as any).__dolphinShot=(time:number)=>{
+  paused=true;
+  const rr=renderer as any,mesh=rr.life.dolphin[0];
+  if(!dolphinEye||!dolphinAim){
+    view.pos=[6,-8,-13];
+    renderer.advance(9,view);
+    dolphinAim=mesh.position.clone();
+    dolphinEye=dolphinAim.clone().add(new T.Vector3(.25,1.06,6.25)
+      .applyAxisAngle(new T.Vector3(0,1,0),mesh.rotation.y));
+  }
+  const direction=dolphinAim.clone().sub(dolphinEye);
+  view.pos=dolphinEye.toArray();
+  view.yaw=Math.atan2(direction.x,-direction.z);
+  view.pitch=Math.atan2(direction.y,Math.hypot(direction.x,direction.z));
+  document.querySelector<HTMLButtonElement>('#swim-guide')!.hidden=true;
+  document.querySelector('#depth')!.textContent=(9-dolphinEye.y).toFixed(1)+' m';
+  rr.camera.fov=43;rr.camera.updateProjectionMatrix();
+  for(let i=0;i<4;i++)renderer.advance(time,view);
+  renderer.render(view,time,false);
+};
+(window as any).__dolphinStrokes=()=>{
+  paused=true;
+  view.pos=[5,-7,-15];
+  const meshes=(renderer as any).life.dolphin;
+  const fins=meshes.map((mesh:any)=>{
+    const p=mesh.geometry.attributes.position;
+    return Array.from({length:p.count},(_,i)=>i).filter(i=>p.getX(i)<-1.30);
+  });
+  const frames=[];
+  let overflow=0;
+  const point=new T.Vector3();
+  for(let i=0;i<=145;i++){
+    renderer.advance(8+i*.02,view);
+    frames.push(meshes.map((mesh:any,index:number)=>{
+      const ids=fins[index],g=mesh.geometry,p=g.attributes.position;
+      for(let j=0;j<p.count;j++){
+        point.fromBufferAttribute(p,j);
+        overflow=Math.max(overflow,point.distanceTo(g.boundingSphere.center)-g.boundingSphere.radius);
+      }
+      return {x:mesh.position.x,z:mesh.position.z,
+        y:ids.reduce((sum:number,id:number)=>sum+p.getY(id),0)/ids.length};
+    }));
+  }
+  return {frames,overflow};
+};
 let octopusThreat:[number,number,number]|undefined;
 let octopusShotTime=0;
 (window as any).__octopusShot=(offset:number)=>{
@@ -518,6 +565,26 @@ let turnTrial:{origin:any;eye:any;heading:number;start:number;path:any}|undefine
   const rig=octopus as any, p=rig.skin.mesh.geometry.attributes.position, skin=rig.skin.rest;
   const mantle=[];
   for(let i=0;i<p.count;i++)if(skin[i*3+1]>.13&&skin[i*3+2]<-.16)mantle.push(i);
+  const sections=rig.joints.flatMap((arm:any,index:number)=>[10,14].map(at=>{
+    const ids=[];
+    for(let i=0;i<rig.skin.bindings.length;i++){
+      const b=rig.skin.bindings[i];
+      if(b.arm===index&&Math.abs(b.at-at)<1.05&&b.weight>.80)ids.push(i);
+    }
+    const joint=arm[at],axes=[joint.across.clone().normalize(),joint.outward];
+    const size=(axis:any,posed:boolean)=>{
+      const dots=ids.map(i=>axis.x*(posed?p.getX(i):skin[i*3])+axis.y*(posed?p.getY(i):skin[i*3+1])
+        +axis.z*(posed?p.getZ(i):skin[i*3+2]));
+      return Math.max(...dots)-Math.min(...dots);
+    };
+    const rest=axes.map((axis:any)=>size(axis,false));
+    return ids.length>=6&&Math.min(...rest)>.015?()=>{
+      return Math.min(...axes.map((axis:any,i:number)=>{
+        const direction=axis.clone().applyQuaternion(joint.turn);
+        return size(direction,true)/rest[i];
+      }));
+    }:null;
+  })).filter(Boolean);
   let maxStep=0,overlap=0,maxUpdateMs=0;
   for(let i=0;i<=300;i++){
     const prior=octopus.group.position.clone();
@@ -531,20 +598,20 @@ let turnTrial:{origin:any;eye:any;heading:number;start:number;path:any}|undefine
       hidden:blocksCaptureView(eye,[current.x,current.y+.42,current.z])});
     if(octopus.state==='retreating'){
       const width=Math.max(...mantle.map(i=>p.getX(i)))-Math.min(...mantle.map(i=>p.getX(i)));
-      const tip=new T.Vector3();
       let swept=0;
       const trailing=rig.joints.filter((arm:any)=>{
-        tip.copy(arm[18].point);
-        rig.trailArms(tip);
-        if(tip.z-arm[18].point.z>.09)swept++;
-        return tip.z>arm[0].point.z+.075;
+        const {point,settled}=arm[18];
+        if(point.z-settled.z>.09)swept++;
+        return point.z>arm[0].point.z+.075;
       }).length;
-      swimming.push({width,trailing,swept,pace:Math.hypot(current.x-prior.x,current.z-prior.z)/.04});
+      const sectionsNow=sections.map((measure:any)=>measure()).sort((a:number,b:number)=>a-b);
+      swimming.push({width,trailing,swept,section:sectionsNow[Math.floor(sectionsNow.length/2)],
+        pace:Math.hypot(current.x-prior.x,current.z-prior.z)/.04});
     }
   }
   const hidden=octopus.group.position.clone(),state=octopus.state;
   for(let i=301;i<=850;i++)octopus.update(t+i*.04,[eye[0]+20,eye[1],eye[2]],1);
-  return {maxStep,overlap,maxUpdateMs,frames,swimming,initiallyVisible:!frames[0].hidden,
+  return {maxStep,overlap,maxUpdateMs,frames,swimming,sections:sections.length,initiallyVisible:!frames[0].hidden,
     state,retreatMeters:hidden.distanceTo(start),returnMeters:octopus.group.position.distanceTo(start),
     elapsed:performance.now()-begin};
 };
@@ -556,7 +623,16 @@ let turnTrial:{origin:any;eye:any;heading:number;start:number;path:any}|undefine
   for(let i=0;i<6;i++)life.update(t,view,0,capture);
   const bed=[...life.habitats.values()].filter((p:any)=>p.animals.length>=2)
     .sort((a:any,b:any)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z))[0] as any;
-  if(bed)view.pos=[bed.x,floorAt(bed.x,bed.z)+1.8,bed.z];
+  const positions=()=>bed?.animals.map((a:any)=>({id:a.id,kind:a.kind,x:a.origin.x,z:a.origin.z}));
+  const origins=positions();
+  let reloaded;
+  if(bed){
+    life.update(t,{...view,pos:[bed.x+200,0,bed.z+200]},0,capture);
+    view.pos=[bed.x,floorAt(bed.x,bed.z)+1.8,bed.z];
+    for(let i=0;i<6;i++)life.update(t,view,0,capture);
+    const fresh=[...life.habitats.values()].find((p:any)=>p.x===bed.x&&p.z===bed.z) as any;
+    reloaded=fresh?.animals.map((a:any)=>({id:a.id,kind:a.kind,x:a.origin.x,z:a.origin.z}));
+  }
   const idle=new Set<string>(),moving=new Set<string>();
   for(let i=0;i<28;i++){
     life.update(t+i*.52,view,0,capture);
@@ -564,7 +640,7 @@ let turnTrial:{origin:any;eye:any;heading:number;start:number;path:any}|undefine
       (a.walking?moving:idle).add(a.id);
   }
   t+=14.6;
-  return {both:[...moving].filter(id=>idle.has(id)),targets:life.animals.filter((a:any)=>
+  return {origins,reloaded,center:bed&&[bed.x,bed.z],both:[...moving].filter(id=>idle.has(id)),targets:life.animals.filter((a:any)=>
     a.id.includes(':')&&a.group.visible&&!a.collected).map((a:any)=>({id:a.id,kind:a.kind}))};
 };
 (window as any).__previewShore=(id:string, distance:number, pitchOffset=0)=>{
@@ -706,7 +782,7 @@ let turnTrial:{origin:any;eye:any;heading:number;start:number;path:any}|undefine
   view.pos=[x,floorAt(x,z)+3,z];view.pitch=0;
   const rr=renderer as any,life=rr.life;
   const groups=[['clownfish',rr.fish,.23],['reefFish',life.reefFish,.20],
-    ['dolphin',life.dolphin,.14],['turtle',[rr.turtle],0]] as const;
+    ['dolphin',life.dolphin,0],['turtle',[rr.turtle],0]] as const;
   const reef=rr.terrainGroup.children;
   const ray=new T.Raycaster(), up=new T.Vector3(0,1,0);
   const sides=reef.map((mesh:any)=>mesh.material.side);
@@ -990,11 +1066,36 @@ try{
     assert(turns.slice(0,18).every(item=>item.translation<.21),'the animal brakes while turning');
     assert.deepEqual(errors,[]);
     console.log('Captured continuous octopus reversal',reversing*.04);
+  }else if(dolphinStroke){
+    const {frames,overflow}=await page.evaluate(()=>window.__dolphinStrokes());
+    const results=[];
+    for(const index of [0,1]){
+      const power=[],recovery=[],height=frames.map(frame=>frame[index].y);
+      for(let i=1;i<frames.length;i++){
+        const a=frames[i-1][index],b=frames[i][index];
+        const speed=Math.hypot(a.x-b.x,a.z-b.z)/.02,tailSpeed=(b.y-a.y)/.02;
+        if(tailSpeed<-.76)power.push(speed);
+        if(tailSpeed>.76)recovery.push(speed);
+      }
+      const mean=values=>values.reduce((sum,value)=>sum+value,0)/values.length;
+      const result={sweep:Math.max(...height)-Math.min(...height),power:mean(power),recovery:mean(recovery)};
+      assert(result.sweep>.54&&result.power>result.recovery*1.45,JSON.stringify(result));
+      results.push(result);
+    }
+    assert(overflow<=.001,'the displaced tail fits the geometry and swimmer bounds');
+    for(let i=0;i<38;i++){
+      await page.evaluate(time=>window.__dolphinShot(time),7.95+i/18);
+      await page.screenshot({path:resolve(evidence,'swim-'+String(i).padStart(2,'0')+'.png')});
+    }
+    await writeFile(resolve(evidence,'dolphin-stroke.json'),JSON.stringify(results,null,2));
+    assert.deepEqual(errors,[]);
+    console.log('Checked dolphin downstroke, recovery and travel for both animals',results);
   }else if(motion){
     const turtle=await page.evaluate(()=>window.__turtleStrokes());
     await writeFile(resolve(evidence,'turtle-strokes.json'),JSON.stringify(turtle,null,2));
     for(const fin of [0,1]){
       const heights=turtle.frames.map(frame=>frame.y[fin]);
+      assert(Math.max(...heights)<.22,'the recovery stays close to the shoulder plane');
       assert(Math.max(...heights)-Math.min(...heights)>.45,'each leading flipper visibly sweeps');
     }
     assert(turtle.maxFinKink<.44,'the blade stays curved without a sharp fold during the stroke');
@@ -1032,10 +1133,17 @@ try{
     const mantle=octopus.swimming.map(frame=>frame.width);
     assert(Math.max(...mantle)-Math.min(...mantle)>.019,'the living mantle changes shape during a jet');
     assert(Math.max(...octopus.swimming.map(frame=>frame.pace))>1.5,'the retreat accelerates in pulses');
+    const sections=octopus.swimming.filter(frame=>frame.pace>1.1).map(frame=>frame.section);
+    assert(octopus.sections>=6&&sections.every(section=>section>1.10),'the middle of the rendered arms keeps thickness during a jet');
     const beds=[];
     for(const [x,z] of [[4,-10],[4,-77],[120,-163]]){
       const bed=await page.evaluate(([x,z])=>window.__inspectBeds(x,z),[x,z]);
       assert(bed.both.length>0,'crabs walk and pause near '+x+','+z+' '+JSON.stringify(bed));
+      assert.deepEqual(bed.origins,bed.reloaded,'spawn locations and IDs survive a streamed-out chunk');
+      const distances=bed.origins.map(a=>Math.hypot(a.x-bed.center[0],a.z-bed.center[1]));
+      assert(Math.max(...distances)-Math.min(...distances)>2.8,'targets occupy a patch of seabed, including its interior');
+      assert(bed.origins.every((a,i)=>bed.origins.slice(i+1).every(b=>Math.hypot(a.x-b.x,a.z-b.z)>1.64)),
+        'collectible animals keep their spawn clearance');
       const scallop=bed.targets.find(animal=>animal.kind==='scallop');
       assert(scallop,'catchable scallops are present in the remote habitat');
       if(beds.length<2){

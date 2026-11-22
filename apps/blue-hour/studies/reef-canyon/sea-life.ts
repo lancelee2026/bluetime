@@ -23,12 +23,45 @@ const hash = (x: number, z: number) => {
   return ((n ^ (n >>> 13)) >>> 0) / 4294967296;
 };
 const TAU = Math.PI * 2;
-export const dolphinStroke = 'float fluke=pow(clamp((-position.x-.32)/1.34,0.,1.),1.6);transformed.y+=sin(uOceanTime*3.8+position.x*3.2)*fluke*.14;';
+const dolphinStrokeReach=.33;
+const dolphinBeat=4.35;
+const dolphinPace=.145;
+const dolphinThrust=.34;
+
+function dolphinTail(geometry:TT.BufferGeometry) {
+  const position=geometry.attributes.position as TT.BufferAttribute;
+  const normal=geometry.attributes.normal as TT.BufferAttribute;
+  const tail:{i:number;y:number;nx:number;ny:number;nz:number;amplitude:number;slope:number;lagSin:number;lagCos:number}[]=[];
+  for(let i=0;i<position.count;i++){
+    const span=(-position.getX(i)-.22)/1.18;
+    if(span<=0)continue;
+    tail.push({i,y:position.getY(i),nx:normal.getX(i),ny:normal.getY(i),nz:normal.getZ(i),
+      amplitude:dolphinStrokeReach*span*span,slope:2*dolphinStrokeReach*span,
+      lagSin:Math.sin(.86*span),lagCos:Math.cos(.86*span)});
+  }
+  const posedNormal=new T.Vector3();
+  position.setUsage(T.DynamicDrawUsage);
+  normal.setUsage(T.DynamicDrawUsage);
+  geometry.boundingSphere!.radius+=dolphinStrokeReach;
+  return (cycle:number)=>{
+    const sin=Math.sin(cycle),cos=Math.cos(cycle);
+    for(const {i,y,nx,ny,nz,amplitude,slope,lagSin,lagCos} of tail){
+      const wave=sin*lagCos-cos*lagSin;
+      const waveRate=cos*lagCos+sin*lagSin;
+      const gradient=(.86*amplitude*waveRate-slope*wave)/1.18;
+      position.setY(i,y+amplitude*wave);
+      posedNormal.set(nx-gradient*ny,ny,nz).normalize();
+      normal.setXYZ(i,posedNormal.x,posedNormal.y,posedNormal.z);
+    }
+    position.needsUpdate=normal.needsUpdate=true;
+  };
+}
 export const shoalStroke = 'transformed.z+=sin(uOceanTime*13.+position.x*10.)*pow(clamp(-position.x,0.,1.),1.25)*.18;';
 export const reefFishStroke = 'transformed.z+=sin(uOceanTime*10.+position.x*9.)*pow(clamp(-position.x,0.,1.),1.25)*.20;';
 
 export class SeaLife {
   private readonly dolphin: TT.Mesh[] = [];
+  private readonly strokeDolphins: ReturnType<typeof dolphinTail>[]=[];
   private readonly reefFish: TT.Mesh[] = [];
   private readonly silvers: TT.InstancedMesh;
   private readonly pose = new T.Object3D();
@@ -46,7 +79,7 @@ export class SeaLife {
   readonly sightings = { schools: 0, schoolFish: 0, dolphins: 0, reefFish: 0 };
 
   constructor(scene: TT.Object3D, private readonly bottomMaterial: TT.MeshStandardMaterial,
-      dolphin: Model & {depth: TT.MeshDepthMaterial},
+      dolphin: Model,
       private readonly conch: Model,
       private readonly star: Model,
       private readonly bottom: Record<BottomAnimal, TT.BufferGeometry>,
@@ -61,10 +94,13 @@ export class SeaLife {
       shell.translate(0,-shell.boundingBox!.min.y,0);
     }
     for (let i=0;i<2;i++) {
-      const mesh=new T.Mesh(dolphin.geometry,dolphin.material);
+      const geometry=i===0?dolphin.geometry:dolphin.geometry.clone();
+      if(i!==0)geometry.computeBoundingSphere();
+      const mesh=new T.Mesh(geometry,dolphin.material);
       mesh.scale.setScalar(i===0?1:.80);
-      this.addSwimmer(scene,mesh,.20,.35,.09,.14);
-      mesh.castShadow=true;mesh.customDepthMaterial=dolphin.depth;
+      this.strokeDolphins.push(dolphinTail(mesh.geometry));
+      this.addSwimmer(scene,mesh,.20,dolphinStrokeReach,.09,0);
+      mesh.castShadow=true;
       this.dolphin.push(mesh);
     }
     for(let i=0;i<8;i++){
@@ -146,13 +182,18 @@ export class SeaLife {
     this.maxSwimmerHeight=-Infinity;
     this.sightings.dolphins=0;this.sightings.reefFish=0;
     for(const [i,mesh] of this.dolphin.entries()){
-      const phase=t*.145+i*.37+.25;
+      const cycle=t*dolphinBeat+i*1.87;
+      // Integrate the speed pulse so a continuous downstroke adds distance
+      // and the return stroke carries forward momentum on the same route.
+      const phase=t*dolphinPace+i*.37+.25
+        -dolphinPace*dolphinThrust/dolphinBeat*Math.sin(cycle-1.02);
       const px=7.8*Math.sin(phase)-i*7, pz=-12-i*37+15*Math.cos(phase);
-      mesh.position.set(px,Math.max(sandFloor(px,pz)+6.6,-9.0+i*1.8)+.26*Math.sin(2.1*t+i),pz);
+      mesh.position.set(px,Math.max(sandFloor(px,pz)+6.6,-9.0+i*1.8)+.11*Math.sin(cycle-1.30),pz);
       const yaw=Math.atan2(15*Math.sin(phase),7.8*Math.cos(phase));
       const climb=steerAboveReef(mesh.position,yaw,this.swimRadii[i]);
-      mesh.rotation.set(Math.sin(phase)*.075,yaw,climb+.06*Math.sin(t*3.8+i));
+      mesh.rotation.set(.08*Math.sin(phase),yaw,climb-.092*Math.sin(cycle-.32),'YXZ');
       mesh.visible=(x-px)**2+(z-pz)**2<56**2&&swimmerBelowSurface(mesh.position.y,this.swimRadii[i]);
+      if(mesh.visible)this.strokeDolphins[i](cycle);
       if(mesh.visible)this.maxSwimmerHeight=Math.max(this.maxSwimmerHeight,mesh.position.y+this.swimRadii[i]);
       this.sightings.dolphins+=Number(mesh.visible);
     }
@@ -233,6 +274,7 @@ export class SeaLife {
   }
 
   dispose() {
+    this.dolphin[1].geometry.dispose();
     for(const bound of this.bounds){
       const i=movingVolumes.indexOf(bound);if(i>=0)movingVolumes.splice(i,1);
     }

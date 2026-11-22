@@ -21,7 +21,7 @@ function frontWeight(x:number,y:number,lateral:number){
 
 function restLift(lateral:number) {
   const span=clamp((lateral-.52)/.83,0,1);
-  return .55*span**1.16*smooth(lateral,.52,.69);
+  return .49*span**1.16*smooth(lateral,.52,.69);
 }
 
 export function rigTurtleFlippers(geometry:TT.BufferGeometry) {
@@ -61,9 +61,9 @@ export function rigTurtleFlippers(geometry:TT.BufferGeometry) {
     for(const {side,front,pivot,vertices} of flippers){
       const phase=(cycle+(front?(side<0?.055:0):.26+side*.08))%1;
       const power=smooth(phase,.09,.54)-smooth(phase,.61,1);
-      const lift=front?-.42+1.08*power:-.13+.28*power;
+      const lift=front?-.24+.86*power:-.13+.28*power;
       const rake=front?.16-.48*power:.06-.23*power;
-      const curl=front?.040-.083*power:0;
+      const curl=front?.006-.045*power:0;
       rotation.setFromAxisAngle(rollAxis,side*lift);
       rotation.premultiply(sweep.setFromAxisAngle(sweepAxis,side*rake));
       for(const vertex of vertices){

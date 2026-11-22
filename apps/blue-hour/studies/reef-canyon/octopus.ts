@@ -75,15 +75,15 @@ const restingArms=[
   [.70,-.30,.22],[.93,.24,.45],[.65,-.28,.17],[.62,.27,.29],
 ];
 
-type Joint={rest:TT.Vector3;point:TT.Vector3;turn:TT.Quaternion;rim:TT.Vector3;
+type Joint={rest:TT.Vector3;settled:TT.Vector3;point:TT.Vector3;turn:TT.Quaternion;rim:TT.Vector3;
   outward:TT.Vector3;across:TT.Vector3;radius:number};
-type Binding={arm:number;at:number;weight:number};
+type Binding={arm:number;at:number;weight:number;neighbors?:number[]};
 type Surface={mesh:TT.Mesh;rest:Float32Array;normals:Float32Array};
 type SkinMesh=Surface&{bindings:Binding[]};
 
 function armJoints(){
   return octopusArms.map(arm=>arm.map(data=>({
-    rest:new T.Vector3(...data.slice(0,3)),point:new T.Vector3(),turn:new T.Quaternion(),
+    rest:new T.Vector3(...data.slice(0,3)),settled:new T.Vector3(),point:new T.Vector3(),turn:new T.Quaternion(),
     rim:new T.Vector3(...data.slice(3,6)),outward:new T.Vector3(...data.slice(6,9)),
     across:new T.Vector3(...data.slice(9,12)),radius:data[12],
   })));
@@ -108,7 +108,8 @@ function bindArms(geometry:TT.BufferGeometry,arms:Joint[][]):Binding[]{
       const gap=probe.copy(start).addScaledVector(line,u).distanceToSquared(point);
       if(gap<best){best=gap;arm=a;at=j+u;}
     }
-    const weight=smooth(at,1,6)*(1-smooth(Math.sqrt(best),.043,.092));
+    const webWeight=1-smooth(Math.sqrt(best),.043,.092);
+    const weight=smooth(at,1,6)*T.MathUtils.lerp(webWeight,1,smooth(at,7,12));
     bindings.push({arm,at,weight});
   }
   // Nearby turns in a curled tip can be closer than the adjacent centreline segment.
@@ -118,7 +119,7 @@ function bindArms(geometry:TT.BufferGeometry,arms:Joint[][]):Binding[]{
   for(let i=0;i<index.length;i+=3){
     for(let k=0;k<3;k++){
       const a=index[i+k],b=index[i+(k+1)%3];
-      if(bindings[a].arm!==bindings[b].arm||Math.min(bindings[a].at,bindings[b].at)<7)continue;
+      if(Math.min(bindings[a].at,bindings[b].at)<7)continue;
       edges[a].add(b);edges[b].add(a);
     }
   }
@@ -128,12 +129,17 @@ function bindArms(geometry:TT.BufferGeometry,arms:Joint[][]):Binding[]{
     for(let i=0;i<coordinates.length;i++){
       if(!edges[i].size)continue;
       let sum=0;
-      for(const j of edges[i])sum+=coordinates[j];
-      next[i]=(bindings[i].at*.09+sum/edges[i].size*.91)*.45+coordinates[i]*.55;
+      let count=0;
+      for(const j of edges[i])if(bindings[i].arm===bindings[j].arm){sum+=coordinates[j];count++;}
+      if(count)next[i]=(bindings[i].at*.09+sum/count*.91)*.45+coordinates[i]*.55;
     }
     coordinates.set(next);
   }
-  for(let i=0;i<coordinates.length;i++)bindings[i].at=coordinates[i];
+  for(let i=0;i<coordinates.length;i++){
+    const binding=bindings[i];
+    binding.at=coordinates[i];
+    if(binding.at>8&&edges[i].size)binding.neighbors=[...edges[i]];
+  }
   return bindings;
 }
 
@@ -162,6 +168,7 @@ export class ReefOctopus {
 
   private readonly joints=armJoints();
   private readonly skin:SkinMesh;
+  private readonly armDisplacement:Float32Array;
   private readonly features:Surface;
   private readonly cups:TT.InstancedMesh;
   private readonly pose=new T.Object3D();
@@ -170,6 +177,7 @@ export class ReefOctopus {
   private readonly point=new T.Vector3();
   private readonly normal=new T.Vector3();
   private readonly offset=new T.Vector3();
+  private readonly radial=new T.Vector3();
   private readonly other=new T.Vector3();
   private readonly rotation=new T.Quaternion();
   private readonly restRotation=new T.Quaternion();
@@ -202,6 +210,7 @@ export class ReefOctopus {
     const mesh=new T.Mesh(geometry,skin);
     mesh.castShadow=mesh.receiveShadow=true;
     this.skin={mesh,rest,normals,bindings:bindArms(geometry,this.joints)};
+    this.armDisplacement=new Float32Array(rest.length);
     this.group.add(mesh);
     const featureGeometry=decodeAuditedGeometry(octopusLandmarks);
     const featureMesh=new T.Mesh(featureGeometry,features);
@@ -240,20 +249,30 @@ export class ReefOctopus {
           const z=origin.z+(cs*dz-sn*dx)*tuck;
           const wx=position.x+c*x+s*z,wz=position.z+c*z-s*x;
           const bed=floorAt(wx,wz)-base;
-          const y=rest.y*(1-tip*(settle+this.compress*.18))+bed*smooth(j,0,8)
+          const y=rest.y*(1-tip*(settle+this.compress*.18))+bed*smooth(j,0,8)*(1-this.glide*.55)
             +tip*explore*.071*(1-this.glide);
-          joint.point.set(x,y,z);
+          joint.settled.set(x,y,z);
+          joint.point.copy(joint.settled);
+          this.sweepArm(joint.point,j,a);
+        }
+        const curlBase=arm[13];
+        this.fromAxis.subVectors(arm[15].rest,arm[11].rest).normalize();
+        this.toAxis.subVectors(arm[15].point,arm[11].point).normalize();
+        this.rotation.setFromUnitVectors(this.fromAxis,this.toAxis);
+        // Preserve the small curled tip as one continuous curve during the sweep.
+        for(let j=14;j<jointCount;j++){
+          const joint=arm[j];
+          this.point.copy(joint.rest).sub(curlBase.rest).applyQuaternion(this.rotation).add(curlBase.point);
+          joint.point.lerp(this.point,smooth(j,13,22)*.82);
         }
       };
       const previous=this.reach[a];
       build(previous);
       let clear=1;
       for(let j=4;j<jointCount;j+=3){
-        this.point.copy(arm[j].point);
-        this.trailArms(this.point);
-        const p=this.point;
+        const p=arm[j].point;
         const wx=position.x+c*p.x+s*p.z,wz=position.z+c*p.z-s*p.x;
-        if(meshClearance([wx,Math.max(position.y+p.y,floorAt(wx,wz)+.065),wz],.064)>.008){
+        if(meshClearance([wx,Math.max(position.y+p.y,floorAt(wx,wz)+.065),wz],.078)>.008){
           clear=Math.min(previous,.36+j*.023);
           break;
         }
@@ -269,21 +288,20 @@ export class ReefOctopus {
     }
   }
 
-  private trailArms(p:TT.Vector3,n?:TT.Vector3) {
+  private sweepArm(p:TT.Vector3,j:number,arm:number) {
+    const outer=smooth(j,1,19);
+    const drag=this.glide*outer;
+    const phase=this.flowPhase*.67-j*.19+arm*.42;
+    const lag=this.turnFlex*outer*(.055+.038*smooth(p.z,.05,.44));
     const span=Math.hypot(p.x,p.z-.04);
-    const mantle=smooth(-p.z,.025,.22)*smooth(p.y,.041,.16);
-    const limb=(1-mantle)*smooth(span,.089,.42);
-    const drag=this.glide*limb;
-    const wave=Math.sin(this.flowPhase-span*12+p.x*5.6);
-    const waveBehind=Math.sin(this.flowPhase-span*12+p.x*5.6-.85);
-    const width=1-drag*(.31+.15*this.jet);
-    const length=1-drag*.14;
-    // The connected web, the skin and the suckers use the same bend.
-    const lag=this.turnFlex*limb*(.071+.060*smooth(p.z,.05,.44));
-    p.x=p.x*width+drag*wave*.050-lag;
-    p.z=p.z*length+drag*span*(.52-.086*this.jet);
-    p.y+=drag*(.070+.058*waveBehind+.034*this.jet)+Math.abs(lag)*.30;
-    if(n)n.set(n.x/width,n.y,n.z/length).normalize();
+    p.x=p.x*(1-drag*(.25+.11*this.jet))+drag*Math.sin(phase)*.020-lag;
+    p.z=p.z*(1-drag*.10)+drag*span*(.56-.055*this.jet);
+    p.y+=drag*(.058+.021*Math.sin(phase-.74)+.022*this.jet)+Math.abs(lag)*.18;
+  }
+
+  private armRadius(at:number) {
+    const middle=smooth(at,2,8)*(1-.72*smooth(at,16,23));
+    return 1+middle*(.15+.23*this.glide);
   }
 
   private bendBody(p:TT.Vector3,n:TT.Vector3,breath:number) {
@@ -298,6 +316,27 @@ export class ReefOctopus {
     n.set(n.x/width,n.y/height,n.z-.25*bend*n.x).normalize();
   }
 
+  private smoothArmTips(position:TT.BufferAttribute) {
+    const {rest,bindings}=this.skin;
+    const posed=position.array;
+    const motion=this.armDisplacement;
+    // Average movement along the actual connected skin to remove pointy
+    // transitions where two parts of a tightly curled tip are close together.
+    for(let pass=0;pass<3;pass++){
+      for(let i=0;i<motion.length;i++)motion[i]=posed[i]-rest[i];
+      for(let i=0;i<bindings.length;i++){
+        const {at,neighbors}=bindings[i];
+        if(!neighbors)continue;
+        const influence=.64*smooth(at,8,12);
+        this.offset.set(0,0,0);
+        for(const j of neighbors)this.offset.add(this.other.fromArray(motion,j*3));
+        this.point.fromArray(motion,i*3).lerp(this.offset.multiplyScalar(1/neighbors.length),influence)
+          .add(this.other.fromArray(rest,i*3));
+        position.setXYZ(i,this.point.x,this.point.y,this.point.z);
+      }
+    }
+  }
+
   private rebuild(time:number,dt:number) {
     this.poseArms(time,dt);
     const {mesh,rest,normals,bindings}=this.skin;
@@ -310,19 +349,24 @@ export class ReefOctopus {
       this.point.fromArray(rest,i*3);
       this.normal.fromArray(normals,i*3);
       if(weight>0.001){
-        this.rotation.copy(a.turn).slerp(b.turn,u).slerp(this.restRotation,.48*smooth(at,14,21));
+        this.rotation.copy(a.turn).slerp(b.turn,u).slerp(this.restRotation,.18*smooth(at,16,22));
         this.offset.copy(a.rest).lerp(b.rest,u);
-        this.other.copy(this.point).sub(this.offset).applyQuaternion(this.rotation)
+        this.other.copy(this.point).sub(this.offset);
+        // Sweep the centreline and carry the local section with it.
+        // Radial growth preserves the taper and leaves longitudinal detail in place.
+        this.fromAxis.subVectors(b.rest,a.rest).normalize();
+        this.radial.copy(this.other).addScaledVector(this.fromAxis,-this.other.dot(this.fromAxis));
+        this.other.addScaledVector(this.radial,this.armRadius(at)-1).applyQuaternion(this.rotation)
           .add(this.offset.copy(a.point).lerp(b.point,u));
         this.point.lerp(this.other,weight);
         this.other.copy(this.normal).applyQuaternion(this.rotation);
         this.normal.lerp(this.other,weight).normalize();
       }
-      this.trailArms(this.point,this.normal);
       this.bendBody(this.point,this.normal,breath);
       position.setXYZ(i,this.point.x,this.point.y,this.point.z);
       normal.setXYZ(i,this.normal.x,this.normal.y,this.normal.z);
     }
+    this.smoothArmTips(position as TT.BufferAttribute);
     position.needsUpdate=normal.needsUpdate=true;
     const featurePosition=this.features.mesh.geometry.attributes.position;
     const featureNormal=this.features.mesh.geometry.attributes.normal;
@@ -338,14 +382,14 @@ export class ReefOctopus {
     let index=0;
     for(const arm of this.joints)for(let j=0;j<jointCount;j+=2){
       const joint=arm[j];
-      this.rotation.copy(joint.turn).slerp(this.restRotation,.48*smooth(j,14,21));
+      this.rotation.copy(joint.turn).slerp(this.restRotation,.18*smooth(j,16,22));
+      const scale=this.armRadius(j),cupSize=joint.radius*scale;
       for(const side of [-.5,.5]){
         this.pose.position.copy(joint.rim).addScaledVector(joint.across,side).sub(joint.rest)
-          .applyQuaternion(this.rotation).add(joint.point);
+          .multiplyScalar(scale).applyQuaternion(this.rotation).add(joint.point);
         this.normal.copy(joint.outward).applyQuaternion(this.rotation);
-        this.trailArms(this.pose.position,this.normal);
         this.pose.quaternion.setFromUnitVectors(down,this.normal);
-        this.pose.scale.set(joint.radius,joint.radius,joint.radius);
+        this.pose.scale.setScalar(cupSize);
         this.pose.updateMatrix();
         this.cups.setMatrixAt(index++,this.pose.matrix);
       }

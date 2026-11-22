@@ -8,7 +8,7 @@ import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {coldSmokeTextures} from './cold-smoke-materials';
 import {terrain,centerAt,sandFloor,rockField,movingVolumes,decorVolumes,steerAboveReef,swimmerExtent,swimmerBelowSurface} from './landscape';
 import {kelpGeometry,meadowGeometry} from './ecology';
-import {SeaLife, dolphinStroke, reefFishStroke, shoalStroke} from './sea-life';
+import {SeaLife, reefFishStroke, shoalStroke} from './sea-life';
 import {dolphinModel,conchModel} from './wildlife-assets';
 import {auditedModels} from './audited-models';
 import {decodeAuditedGeometry,type PackedModel} from './audit-mesh';
@@ -127,7 +127,6 @@ export class CanyonRenderer{
   const butterflyMat=this.material(0xffffff,.58),schoolMat=this.material(0xf3f4f5,.44);
   butterflyMat.side=T.DoubleSide;butterflyMat.alphaTest=.35;
   bottomMat.side=T.DoubleSide;
-  this.animateMaterial(dolphinMat,dolphinStroke,null,'dolphin');
   this.animateMaterial(tangMat,reefFishStroke,null,'tang');
   this.animateMaterial(butterflyMat,reefFishStroke,null,'butterfly');
   this.animateMaterial(schoolMat,shoalStroke,null,'silver-school');
@@ -139,7 +138,7 @@ export class CanyonRenderer{
   const herring=decodeAuditedGeometry(auditedModels.herring);
   this.geometries.push(...Object.values(bottom),star,tang,butterfly,herring);
   this.life=new SeaLife(this.underwaterScene,bottomMat,
-    {material:dolphinMat,geometry:this.art(dolphinModel),depth:this.depthMaterial(dolphinStroke,false)},
+    {material:dolphinMat,geometry:this.art(dolphinModel)},
     {material:conchMat,geometry:this.art(conchModel)},{material:starMat,geometry:star},bottom,
     {material:tangMat,geometry:tang},{material:butterflyMat,geometry:butterfly},{material:schoolMat,geometry:herring},
     this.depthMaterial(reefFishStroke,false),this.depthMaterial(shoalStroke,false));

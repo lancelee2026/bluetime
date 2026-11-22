@@ -6,7 +6,7 @@ export const floorStep = 1;
 const cells = tileSize / floorStep;
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
-function hash(x: number, z: number) {
+export function hash(x: number, z: number) {
   let n = Math.imul(x, 374761393) ^ Math.imul(z, 668265263);
   n = Math.imul(n ^ (n >>> 13), 1274126177);
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;

@@ -1,7 +1,7 @@
 import * as T from 'three';
 import type * as TT from '../../node_modules/@types/three/index';
 import type { View } from './engine';
-import { shallowSite, tileSize } from './open-water';
+import { hash, shallowSite, tileSize } from './open-water';
 import { blocksCaptureView, floorAt, rockField, meshClearance } from './landscape';
 import { rigCrab, rigScallop, scallopValves } from './shore-models';
 import { Sediment } from './sediment';
@@ -45,14 +45,14 @@ const placements: ReadonlyArray<readonly [string, CatchKind, number, number, num
   ['s1', 'scallop', 1.65, -1.3, .90, .38],
   ['c2', 'crab', -3.0, -2.4, .83, 2.35],
   ['s2', 'scallop', 4.7, 2.0, .82, -.40],
-  ['s3', 'scallop', -5.0, 1.5, .76, .80],
-  ['c3', 'crab', 4.5, -4.5, .95, 1.30],
-  ['c4', 'crab', -3.9, 4.35, .76, 1.05],
-  ['c5', 'crab', 3.6, .5, .86, -2.10],
-  ['s4', 'scallop', -1.55, 2.35, .79, -.34],
+  ['s3', 'scallop', -5.6, .20, .76, .80],
+  ['c3', 'crab', 3.0, -6.1, .95, 1.30],
+  ['c4', 'crab', -2.65, 3.75, .76, 1.05],
+  ['c5', 'crab', 2.50, .18, .86, -2.10],
+  ['s4', 'scallop', -.70, 4.35, .79, -.34],
   ['s5', 'scallop', 2.65, 4.85, .83, 1.67],
-  ['s6', 'scallop', 5.7, -.8, .87, 2.2],
-  ['s7', 'scallop', -2.0, -4.0, .79, 1.07],
+  ['s6', 'scallop', 5.60, -1.6, .87, 2.2],
+  ['s7', 'scallop', -.75, -5.65, .79, 1.07],
 ];
 
 function bedCenter(tx:number,tz:number): [number,number] {
@@ -61,13 +61,8 @@ function bedCenter(tx:number,tz:number): [number,number] {
   return [tx*tileSize+inner,tz*tileSize+14+((variation>>>11)%45)*.16];
 }
 
-const reefOffsets: ReadonlyArray<readonly [CatchKind,number,number]> = [
-  ['crab',-1.3,1.5],['scallop',.9,1.0],['crab',-2.1,-2.2],
-  ['scallop',2.1,-.8],['scallop',.1,-2.4],['crab',-2.5,.3],
-];
-// Try a short, fixed set of nearby clear ground locations in deterministic order.
-const reliefOffsets: ReadonlyArray<readonly [number,number]> = [[0,0],[1.6,.15],[-1.4,-.9],[.3,2.6],
-  [-.7,-2.8],[3.4,1.4],[-3.2,2.1],[-3.1,-3.2]];
+// Order doubles as the persistent slot ID for earlier local saves.
+const reefKinds = ['crab','scallop','crab','scallop','scallop','crab'] as const;
 const wakeRange=23, unloadRange=30;
 const crabWarning=.24, crabRun=1.85, crabRecovery=3.6;
 
@@ -171,16 +166,22 @@ export class ShallowLife {
       const [bx,bz]=bedCenter(tx,tz);
       if(Math.hypot(x-bx,z-bz)>wakeRange||Math.hypot(shallowSite.x-bx,shallowSite.z-bz)<17)continue;
       const animals:Animal[]=[];
-      for(const [slot,[kind,dx,dz]] of reefOffsets.entries()){
-        const point=reliefOffsets.map(([px,pz])=>[bx+dx+px,bz+dz+pz] as const).find(([px,pz])=>
-          Math.hypot(px-shallowSite.x,pz-shallowSite.z)>14
-          && animals.every(other=>Math.hypot(px-other.origin.x,pz-other.origin.z)>1.05)
-          && rockField(px,floorAt(px,pz)+.30,pz)>.50
-          && meshClearance([px,floorAt(px,pz)+.35,pz],.22)<.005);
-        if(!point)continue;
-        const angle=Math.sin(tx*.49+tz*.73+slot*2.4)*Math.PI;
-        animals.push(this.addAnimal(kind==='crab'?'c:'+key+':'+slot:'s:'+key+':'+slot,
-          kind,point[0],point[1],.77+.16*Math.abs(Math.cos(angle)),angle,time));
+      const xMin=Math.max(tx*tileSize+1.1,bx-7.8),xMax=Math.min((tx+1)*tileSize-1.1,bx+7.8);
+      const zMin=bz-8.8,zMax=bz+8.8;
+      for(const [slot,kind] of reefKinds.entries()){
+        for(let tryIndex=0;tryIndex<22;tryIndex++){
+          const sample=slot*47+tryIndex*2;
+          const px=T.MathUtils.lerp(xMin,xMax,hash(tx*271+sample,tz*131+71));
+          const pz=T.MathUtils.lerp(zMin,zMax,hash(tx*271+sample+1,tz*131+71));
+          if(Math.hypot(px-shallowSite.x,pz-shallowSite.z)<=14
+            || animals.some(other=>Math.hypot(px-other.origin.x,pz-other.origin.z)<1.65))continue;
+          const y=floorAt(px,pz);
+          if(rockField(px,y+.30,pz)<=.50||meshClearance([px,y+.35,pz],.22)>=.005)continue;
+          const angle=(2*hash(tx*271+slot,tz*131+107)-1)*Math.PI;
+          animals.push(this.addAnimal(kind==='crab'?'c:'+key+':'+slot:'s:'+key+':'+slot,
+            kind,px,pz,.77+.16*Math.abs(Math.cos(angle)),angle,time));
+          break;
+        }
       }
       this.habitats.set(key,{x:bx,z:bz,animals});
       return; // Reuse or prepare at most one new patch per frame.
