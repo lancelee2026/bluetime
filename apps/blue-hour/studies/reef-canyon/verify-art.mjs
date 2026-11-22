@@ -23,6 +23,7 @@ const compact=args.includes('--compact');
 const sandOnly=args.includes('--sand-only');
 const snorkelFauna=args.includes('--snorkel-fauna');
 const octopusOnly=args.includes('--octopus');
+const octopusTurn=args.includes('--octopus-turn');
 const shoreOptics=args.includes('--shore-optics');
 const crestLight=args.includes('--crest-light');
 const crestFoam=args.includes('--crest-foam');
@@ -209,10 +210,10 @@ import {surfaceHeight as waveAt} from './surface-view';
   document.querySelector('#depth')!.textContent=(9-view.pos[1]).toFixed(1)+' m';
   return {clearance:meshClearance(view.pos),position:view.pos,fov:rr.camera.fov,triangles:renderer.triangles};
 };
-(window as any).__inspectSky=(yaw:number,time:number,pitch=.42)=>{
+(window as any).__inspectSky=(yaw:number,time:number,pitch=.42,follow=0)=>{
   paused=true;
   const rr=renderer as any;
-  view.pos=[.8,9.20,41.3];view.yaw=yaw;view.pitch=pitch;
+  view.pos=[.8+follow*1.327,9.20,41.3+follow*.945];view.yaw=yaw;view.pitch=pitch;
   document.querySelector<HTMLButtonElement>('#swim-guide')!.hidden=true;
   document.querySelector('#depth')!.textContent='0.0 m';
   renderer.advance(time,view);rr.render(view,time,false);
@@ -328,11 +329,20 @@ const poseFirstCrab=(defense:number,effort=0,time=.02)=>{
   set(0,0);
   return {rest,step,raised,minSupport:Math.min(...support)};
 };
-(window as any).__inspectCrestFoam=(time:number,yaw:number,pitch:number,enabled:boolean)=>{
+(window as any).__inspectCrestFoam=(time:number,yaw:number,pitch:number,enabled:boolean,follow=0)=>{
   const rr=renderer as any;
   rr.foam.material.visible=enabled;
-  (window as any).__inspectSky(yaw,time,pitch);
+  (window as any).__inspectSky(yaw,time,pitch,follow);
   return rr.foam.visible;
+};
+let runningFoamShader:string|undefined;
+(window as any).__foamTextureFrame=(textureTime:number|null)=>{
+  const material=(renderer as any).foam.material;
+  runningFoamShader??=material.fragmentShader;
+  material.fragmentShader=textureTime===null?runningFoamShader:runningFoamShader.replace(
+    'float flowTime=uOceanTime;', 'float flowTime='+textureTime.toFixed(4)+';');
+  material.needsUpdate=true;
+  (window as any).__inspectCrestFoam(4.4,1.48,-.17,true);
 };
 (window as any).__inspectCrestLight=(time:number,shift:number,layer:string)=>{
   paused=true;
@@ -375,21 +385,34 @@ const poseFirstCrab=(defense:number,effort=0,time=.02)=>{
   const rr=renderer as any, turtle=rr.turtle,g=turtle.geometry;
   const scan=decodeAuditedGeometry(turtleArt),p=scan.attributes.position;
   const tipIds=[[],[]] as number[][],shellIds=[];
+  const span=[.79,.92,1.05,1.18,1.28];
+  const bands=tipIds.map(()=>span.map(()=>[] as number[]));
   for(let i=0;i<p.count;i++){
     const z=p.getZ(i),x=p.getX(i);
-    if(x>.03&&Math.abs(z)>1.19)tipIds[z<0?0:1].push(i);
+    const side=z<0?0:1,lateral=Math.abs(z);
+    if(x>.03&&lateral>1.19)tipIds[side].push(i);
+    for(let j=0;j<span.length;j++)if(Math.abs(lateral-span[j])<.037)bands[side][j].push(i);
     if(Math.abs(z)<.16&&Math.abs(x)<.27&&p.getY(i)>.32)shellIds.push(i);
   }
   scan.dispose();
   const frames=[];
   view.pos=[0,-9,-4];
-  let maxEnvelope=0,maxShellShift=0;
+  let maxEnvelope=0,maxShellShift=0,maxFinKink=0;
   const initial=shellIds.map(i=>g.attributes.position.getY(i));
   for(let step=0;step<=110;step++){
     const time=step*.03;
     renderer.advance(time,view);
     const live=g.attributes.position;
     const y=tipIds.map(ids=>ids.reduce((sum,i)=>sum+live.getY(i),0)/ids.length);
+    for(const fin of bands){
+      const profile=fin.map(ids=>{
+        const point=new T.Vector3();
+        for(const id of ids){point.y+=live.getY(id);point.z+=live.getZ(id);}
+        return point.divideScalar(ids.length);
+      });
+      const angles=profile.slice(1).map((point,i)=>Math.atan2(point.y-profile[i].y,Math.abs(point.z-profile[i].z)));
+      for(let i=1;i<angles.length;i++)maxFinKink=Math.max(maxFinKink,Math.abs(angles[i]-angles[i-1]));
+    }
     const [x,_,z]=turtle.position.toArray();
     frames.push({phase:turtleCycle(time)%1,x,z,y});
     for(let j=0;j<shellIds.length;j++)maxShellShift=Math.max(maxShellShift,Math.abs(initial[j]-live.getY(shellIds[j])));
@@ -399,16 +422,16 @@ const poseFirstCrab=(defense:number,effort=0,time=.02)=>{
       maxEnvelope=Math.max(maxEnvelope,point.distanceTo(g.boundingSphere.center)-g.boundingSphere.radius);
     }
   }
-  return {frames,maxEnvelope,maxShellShift};
+  return {frames,maxEnvelope,maxShellShift,maxFinKink};
 };
-(window as any).__turtleShot=(time:number)=>{
+(window as any).__turtleShot=(time:number,offset:[number,number,number])=>{
   paused=true;
   const rr=renderer as any;
   view.pos=[0,-9,-4];
   renderer.advance(time,view);
   const turtle=rr.turtle,yaw=turtle.rotation.y;
   const target=turtle.position;
-  const eye=target.clone().add(new T.Vector3(2.7,1.24,4.55).applyAxisAngle(new T.Vector3(0,1,0),yaw));
+  const eye=target.clone().add(new T.Vector3(...offset).applyAxisAngle(new T.Vector3(0,1,0),yaw));
   view.pos=eye.toArray();
   const axis=target.clone().sub(eye);
   view.yaw=Math.atan2(axis.x,-axis.z);view.pitch=Math.atan2(axis.y,Math.hypot(axis.x,axis.z));
@@ -445,6 +468,38 @@ let octopusShotTime=0;
   document.querySelector('#depth')!.textContent=(9-eye.y).toFixed(1)+' m';
   return octopus.state;
 };
+let turnTrial:{origin:any;eye:any;heading:number;start:number;path:any}|undefined;
+(window as any).__inspectOctopusTurn=(step:number)=>{
+  paused=true;
+  const rr=renderer as any,octopus=rr.octopus;
+  const rig=octopus as any,p=octopus.group.position;
+  if(!turnTrial){
+    const origin=p.clone(),heading=octopus.group.rotation.y;
+    const path=new T.Vector3(Math.sin(heading),0,Math.cos(heading));
+    rig.route=[[origin.x+path.x*1.00,origin.y,origin.z+path.z*1.00]];
+    rig.waypoint=0;
+    rig.state='returning';
+    rig.last=t+.96;rig.turnRate=0;
+    turnTrial={origin,heading,path,start:t+1,eye:origin.clone().add(new T.Vector3(-1.65,1.09,2.02))};
+  }
+  const {origin,heading,path,eye,start}=turnTrial;
+  const time=start+step*.04;
+  const before=octopus.group.rotation.y;
+  octopus.update(time,[origin.x+4.5,origin.y+1.2,origin.z+1],1);
+  const turn=octopus.group.rotation.y-heading;
+  const turnStep=octopus.group.rotation.y-before;
+  const target=origin.clone().addScaledVector(path,.43);
+  target.y+=.20;
+  const direction=target.sub(eye);
+  view.pos=eye.toArray();view.yaw=Math.atan2(direction.x,-direction.z);
+  view.pitch=Math.atan2(direction.y,Math.hypot(direction.x,direction.z));
+  rr.camera.fov=39;rr.camera.updateProjectionMatrix();
+  document.querySelector<HTMLButtonElement>('#swim-guide')!.hidden=true;
+  for(let i=0;i<(step===0?12:1);i++)renderer.advance(time,view);
+  renderer.render(view,time,false);
+  document.querySelector('#depth')!.textContent=(9-eye.y).toFixed(1)+' m';
+  return {turn,turnStep,flex:rig.turnFlex,translation:p.distanceTo(origin),state:octopus.state};
+};
 (window as any).__trackSediment=()=>{
   const dust=(renderer as any).sediment;
   const events=[];
@@ -464,7 +519,7 @@ let octopusShotTime=0;
   const mantle=[];
   for(let i=0;i<p.count;i++)if(skin[i*3+1]>.13&&skin[i*3+2]<-.16)mantle.push(i);
   let maxStep=0,overlap=0,maxUpdateMs=0;
-  for(let i=0;i<=210;i++){
+  for(let i=0;i<=300;i++){
     const prior=octopus.group.position.clone();
     const dt=performance.now();
     octopus.update(t+i*.04,eye,1);
@@ -488,7 +543,7 @@ let octopusShotTime=0;
     }
   }
   const hidden=octopus.group.position.clone(),state=octopus.state;
-  for(let i=211;i<=770;i++)octopus.update(t+i*.04,[eye[0]+20,eye[1],eye[2]],1);
+  for(let i=301;i<=850;i++)octopus.update(t+i*.04,[eye[0]+20,eye[1],eye[2]],1);
   return {maxStep,overlap,maxUpdateMs,frames,swimming,initiallyVisible:!frames[0].hidden,
     state,retreatMeters:hidden.distanceTo(start),returnMeters:octopus.group.position.distanceTo(start),
     elapsed:performance.now()-begin};
@@ -816,8 +871,28 @@ try{
       addedPixels+=changed;
     }
     assert(addedPixels>1000,'lit crest mesh is rendered above the surface film');
+    const textures=[];
+    for(const time of [4.4,4.56,4.72]){
+      await page.evaluate(time=>window.__foamTextureFrame(time),time);
+      const bytes=await page.screenshot({path:resolve(evidence,'material-'+time+'.png')});
+      textures.push(PNG.sync.read(bytes).data);
+    }
+    const changed=textures.slice(1).map((frame,i)=>{
+      let pixels=0;
+      const base=textures[i];
+      for(let p=0;p<frame.length;p+=4)if(Math.abs(frame[p]-base[p])>9&&Math.abs(frame[p+1]-base[p+1])>8)pixels++;
+      return pixels;
+    });
+    assert(changed.every(count=>count>180),'foam material travels even with geometry, camera and lighting frozen');
+    await page.evaluate(()=>window.__foamTextureFrame(null));
+    for(let i=0;i<23;i++){
+      const elapsed=i/18;
+      await page.evaluate(e=>window.__inspectCrestFoam(4.1+e,1.48,-.17,true,e-.30),elapsed);
+      await page.screenshot({path:resolve(evidence,'roll-'+String(i).padStart(2,'0')+'.png')});
+    }
+    await writeFile(resolve(evidence,'roll-motion.json'),JSON.stringify({addedPixels,textureChangedPixels:changed},null,2));
     assert.deepEqual(errors,[]);
-    console.log('Rendered freeboard foam and the remaining surface film',addedPixels);
+    console.log('Rendered crest foam, wake, and material motion on a fixed mesh',addedPixels,changed);
   }else if(crestLight){
     await page.setViewportSize({width:480,height:320});
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
@@ -899,6 +974,22 @@ try{
       JSON.stringify({walk:crab.minSupport,rest:crab.rest.supportMargin,raised:crab.raised.supportMargin}));
     assert.deepEqual(errors,[]);
     console.log('Rendered fixed views of wind crests and shallow-to-deep focusing',samples);
+  }else if(octopusTurn){
+    await page.setViewportSize({width:840,height:500});
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const turns=[];
+    for(let i=0;i<=58;i++){
+      turns.push(await page.evaluate(i=>window.__inspectOctopusTurn(i),i));
+      if(i%2===0)await page.screenshot({path:resolve(evidence,'turn-'+String(i/2).padStart(2,'0')+'.png')});
+    }
+    const reversing=turns.findIndex(item=>Math.abs(item.turn)>Math.PI*.90);
+    await writeFile(resolve(evidence,'turn.json'),JSON.stringify(turns,null,2));
+    assert(reversing>=32&&reversing<=54,'a U-turn visibly takes time and completes');
+    assert(turns.every(item=>Math.abs(item.turnStep)<.087),'orientation changes by at most 5 degrees in 40 ms');
+    assert(turns.some(item=>Math.abs(item.flex)>.70),'mantle and arms bend through the turn');
+    assert(turns.slice(0,18).every(item=>item.translation<.21),'the animal brakes while turning');
+    assert.deepEqual(errors,[]);
+    console.log('Captured continuous octopus reversal',reversing*.04);
   }else if(motion){
     const turtle=await page.evaluate(()=>window.__turtleStrokes());
     await writeFile(resolve(evidence,'turtle-strokes.json'),JSON.stringify(turtle,null,2));
@@ -906,6 +997,7 @@ try{
       const heights=turtle.frames.map(frame=>frame.y[fin]);
       assert(Math.max(...heights)-Math.min(...heights)>.45,'each leading flipper visibly sweeps');
     }
+    assert(turtle.maxFinKink<.44,'the blade stays curved without a sharp fold during the stroke');
     assert(turtle.maxEnvelope<=.001&&turtle.maxShellShift<.001,'the turtle shell stays rigid and fins fit the swimming volume');
     const rates=turtle.frames.slice(1).map((frame,i)=>({phase:frame.phase,
       step:Math.hypot(frame.x-turtle.frames[i].x,frame.z-turtle.frames[i].z)}));
@@ -914,9 +1006,10 @@ try{
       return values.reduce((sum,frame)=>sum+frame.step,0)/values.length;
     };
     assert(speedOf(.28,.54)>speedOf(.72,.96)*1.40,'the power stroke increases actual travel speed');
-    for(const [name,time] of [['recover',.1],['power',.75],['glide',1.22]]){
-      await page.evaluate(time=>window.__turtleShot(time),time);
-      await page.screenshot({path:resolve(evidence,'turtle-'+name+'.png')});
+    const views=[['rear',[-5.15,1.04,.95]],['side',[.25,.95,5.40]],['front',[4.85,1.07,1.84]]];
+    for(const [angle,offset] of views)for(const [stroke,time] of [['recover',.1],['power',.75]]){
+      await page.evaluate(([time,offset])=>window.__turtleShot(time,offset),[time,offset]);
+      await page.screenshot({path:resolve(evidence,'turtle-'+angle+'-'+stroke+'.png')});
     }
     const poses=[];
     for(const [name,time] of [['rest',0],['draw-in',.80],['jet',1.40],['glide',1.80]]){

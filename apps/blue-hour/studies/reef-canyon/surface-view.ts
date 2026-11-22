@@ -88,7 +88,10 @@ vec3 openSea(vec3 eye,vec3 ray){
  float fray=(breaks.r-.5)*.19;
  float crestBand=smoothstep(-.29,-.05,lag+fray)*(1.-smoothstep(.06,.27,lag+fray));
  float wakeAge=max(0.,-lag);
- vec3 lace=texture2D(uSurfaceDetail,wind*vec2(1.32,.56)+vec2(.16,.72)+breaks.rg*.19).rgb;
+ // Loose foam lags the travelling crest and stretches as it drains away.
+ vec2 wakeFlow=wind+vec2(uOceanTime*.47+.30*wakeAge*wakeAge,
+   .10*sin(wind.x*1.9-wakeAge*3.+uOceanTime*.66));
+ vec3 lace=texture2D(uSurfaceDetail,wakeFlow*vec2(1.32,.56)+vec2(.16,.72)+breaks.rg*.19).rgb;
  float wakeBand=smoothstep(.05,.23,wakeAge)*(1.-smoothstep(.43,.93,wakeAge));
  float wake=exposure*wakeBand*smoothstep(.38+wakeAge*.14,.73,lace.b);
  float crest=exposure*crestBand*(.70+.30*lace.g);

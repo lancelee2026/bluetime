@@ -46,7 +46,24 @@ function escapePath(origin:TT.Vector3,eye:Point) {
     const cell=cells[i];
     path.push(bodyAt(origin.x+cell.x*step,origin.z+cell.z*step));
   }
-  return path.reverse();
+  path.reverse();
+  const direct:Point[]=[];
+  let x=origin.x,z=origin.z;
+  for(let i=0;i<path.length;){
+    let j=path.length-1;
+    // Skip grid corners only when the full segment has clearance.
+    for(;j>i;j--){
+      const dx=path[j][0]-x,dz=path[j][2]-z;
+      const samples=Math.ceil(Math.hypot(dx,dz)/.22);
+      let clear=true;
+      for(let k=1;k<samples&&clear;k++)clear=walkable(x+dx*k/samples,z+dz*k/samples);
+      if(clear)break;
+    }
+    direct.push(path[j]);
+    [x, ,z]=path[j];
+    i=j+1;
+  }
+  return direct;
 }
 const down=new T.Vector3(0,-1,0);
 const clamp=T.MathUtils.clamp,smooth=T.MathUtils.smoothstep;
@@ -167,6 +184,8 @@ export class ReefOctopus {
   private glide=0;
   private jet=0;
   private flowPhase=0;
+  private turnRate=0;
+  private turnFlex=0;
 
   constructor(scene:TT.Object3D,skin:TT.MeshStandardMaterial,rim:TT.MeshStandardMaterial,features:TT.MeshStandardMaterial) {
     this.group.position.copy(habitat);
@@ -253,26 +272,30 @@ export class ReefOctopus {
   private trailArms(p:TT.Vector3,n?:TT.Vector3) {
     const span=Math.hypot(p.x,p.z-.04);
     const mantle=smooth(-p.z,.025,.22)*smooth(p.y,.041,.16);
-    const drag=this.glide*smooth(span,.089,.37)*(1-mantle);
-    const wave=Math.sin(this.flowPhase-span*11+p.x*3.1);
-    const width=1-drag*(.32+.17*this.jet);
-    const length=1-drag*.15;
-    // A shared field carries the whole web and curled tips into the wake.
-    // Neighboring vertices and sucker mounts follow the same continuous bend.
-    p.x=p.x*width+drag*wave*.030;
-    p.z=p.z*length+drag*span*(.52-.084*this.jet);
-    p.y+=drag*(.073+.040*wave+.034*this.jet);
+    const limb=(1-mantle)*smooth(span,.089,.42);
+    const drag=this.glide*limb;
+    const wave=Math.sin(this.flowPhase-span*12+p.x*5.6);
+    const waveBehind=Math.sin(this.flowPhase-span*12+p.x*5.6-.85);
+    const width=1-drag*(.31+.15*this.jet);
+    const length=1-drag*.14;
+    // The connected web, the skin and the suckers use the same bend.
+    const lag=this.turnFlex*limb*(.071+.060*smooth(p.z,.05,.44));
+    p.x=p.x*width+drag*wave*.050-lag;
+    p.z=p.z*length+drag*span*(.52-.086*this.jet);
+    p.y+=drag*(.070+.058*waveBehind+.034*this.jet)+Math.abs(lag)*.30;
     if(n)n.set(n.x/width,n.y,n.z/length).normalize();
   }
 
   private bendBody(p:TT.Vector3,n:TT.Vector3,breath:number) {
     const mantle=smooth(-p.z,.012,.24)*smooth(p.y,.037,.160);
-    const width=1+mantle*(.10+.054*breath+this.compress*.075-this.glide*(.031+.16*this.jet));
-    const height=1+mantle*(.071*breath-this.compress*.17+this.glide*(.15-.25*this.jet));
-    p.x*=width;
-    p.y=p.y*height+mantle*(-.028+this.glide*.037);
-    p.z-=mantle*(.041+this.glide*(.027+.075*this.jet));
-    n.set(n.x/width,n.y/height,n.z).normalize();
+    const neck=smooth(-p.z,.040,.37)*smooth(p.y,.046,.16);
+    const width=1+mantle*(.10+.073*breath+this.compress*.075-this.glide*(.03+.20*this.jet));
+    const height=1+mantle*(.097*breath-this.compress*.17+this.glide*(.16-.29*this.jet));
+    const bend=this.turnFlex*neck;
+    p.x=p.x*width-.095*bend;
+    p.y=p.y*height+mantle*(-.028+this.glide*.037)+p.x*bend*.105;
+    p.z-=mantle*(.041+this.glide*(.027+.087*this.jet));
+    n.set(n.x/width,n.y/height,n.z-.25*bend*n.x).normalize();
   }
 
   private rebuild(time:number,dt:number) {
@@ -338,26 +361,25 @@ export class ReefOctopus {
   }
 
   private follow(dt:number,speed:number) {
-    const p=this.group.position, startX=p.x,startZ=p.z;
-    let remaining=dt*speed;
-    while(remaining>0 && this.waypoint<this.route.length){
-      const target=this.route[this.waypoint];
-      const dx=target[0]-p.x,dz=target[2]-p.z,distance=Math.hypot(dx,dz);
-      if(distance<=remaining){
-        p.x=target[0];p.z=target[2];
-        remaining-=distance;
-        this.waypoint++;
-      }else{
-        p.x+=dx*remaining/distance;
-        p.z+=dz*remaining/distance;
-        remaining=0;
-      }
-    }
-    if(Math.hypot(p.x-startX,p.z-startZ)>.001){
-      // The mantle leads during a jet, with the arms trailing behind.
-      const angle=Math.atan2(startX-p.x,startZ-p.z)-this.group.rotation.y;
-      this.group.rotation.y+=Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-dt*6.5));
-    }
+    const p=this.group.position,target=this.route[this.waypoint];
+    if(!target)return true;
+    const dx=target[0]-p.x,dz=target[2]-p.z,distance=Math.hypot(dx,dz);
+    if(distance<.001){this.waypoint++;return this.waypoint>=this.route.length;}
+
+    // Lead with the mantle. Braking gives the whole body time to turn around.
+    const yaw=this.group.rotation.y;
+    const turn=Math.atan2(-dx,-dz)-yaw;
+    let error=Math.atan2(Math.sin(turn),Math.cos(turn));
+    if(Math.abs(error)>Math.PI-.026)error=Math.sign(this.turnRate||1)*Math.abs(error);
+    const wanted=clamp(error*4.4,-2.05,2.05);
+    this.turnRate+=clamp(wanted-this.turnRate,-dt*8,dt*8);
+    const rotation=clamp(this.turnRate*dt,Math.min(0,error),Math.max(0,error));
+    this.group.rotation.y=yaw+rotation;
+    const facing=1-smooth(Math.abs(error)-Math.abs(rotation),.21,1.62);
+    const travel=Math.min(distance,dt*speed*facing);
+    p.x+=dx*travel/distance;
+    p.z+=dz*travel/distance;
+    if(travel>=distance)this.waypoint++;
     return this.waypoint>=this.route.length;
   }
 
@@ -398,6 +420,8 @@ export class ReefOctopus {
       if(distance<3.3)this.hide(time,eye);
       else if(this.follow(dt,(.50+.42*this.jet)*(.60+.40*this.glide)))this.state='resting';
     }
+    if(!isRetreating&&!isReturning)this.turnRate*=Math.exp(-dt*6);
+    this.turnFlex+=(this.turnRate/2.05-this.turnFlex)*(1-Math.exp(-dt*7));
     const sheltered=this.state==='sheltered';
     this.compress+=((sheltered?1:this.state==='retreating'?.62:this.state==='alert'?.34:0)-this.compress)*(1-Math.exp(-dt*3.6));
     this.camouflage.value+=((sheltered?1:this.state==='resting'?.25:.42)-this.camouflage.value)*(1-Math.exp(-dt*1.4));
