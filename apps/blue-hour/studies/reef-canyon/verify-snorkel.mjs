@@ -69,7 +69,7 @@ try{
     await page.waitForFunction(()=>Number(document.body.dataset.position.split(',')[1])>9.10,undefined,{timeout:10000});
   }finally{await touchAt('touchEnd',192,450);}
   assert.equal(await guide.isVisible(),false);
-  assert.equal(await page.locator('button:visible').count(),1,'only the quiet sound control remains');
+  assert.equal(await page.locator('button:visible').count(),2,'sound and orientation controls remain');
   assert.equal(await page.getByRole('dialog').count(),0,'surfacing must not open a results screen');
   await page.screenshot({path:resolve(evidence,'same-shore-surface.png')});
 

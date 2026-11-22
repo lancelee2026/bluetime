@@ -147,16 +147,26 @@ export class CanyonRenderer{
   this.geometries.push(eelGeometry);
   eelMat.vertexColors=true;
   this.animateMaterial(eelMat,eelMotion,null,'garden-eel');
-  this.discoveries=new ReefDiscoveries(this.underwaterScene,this.terrainGroup,{
+  const reefShells={
    urchin:{geometry:this.packed(auditedModels.urchin),material:urchinMat},
    abalone:{geometry:this.packed(auditedModels.abalone),material:abaloneMat},
-  },eelGeometry,eelMat,this.depthMaterial(eelMotion,false));
+  };
+  this.discoveries=new ReefDiscoveries(this.underwaterScene,this.terrainGroup,reefShells,eelGeometry,eelMat,this.depthMaterial(eelMotion,false));
+  const coralSample=decodeAuditedGeometry(auditedModels.branchingFar);
+  this.geometries.push(coralSample);
   this.ocean=this.makeGarden();
   this.plankton=this.makePlankton();this.bubbles=surfaceBubbles(this.time,this.eye);
   this.sediment=new Sediment(this.time,this.bubbles.pixelHeight);
   const crab=decodeAuditedGeometry(auditedModels.crab);
   const crabMaterial=this.material(0xffffff,.61);
-  this.shallow=new ShallowLife(this.underwaterScene,crab,crabMaterial,liveShell,bottomMat,this.material(0xb29471,.66),this.sediment);
+  this.shallow=new ShallowLife(this.underwaterScene,crab,crabMaterial,liveShell,bottomMat,this.material(0xb29471,.66),this.sediment,kind=>{
+   const mesh=kind==='anemone'?this.anemones.collectible():kind==='coral'?new T.Mesh(coralSample,this.branchingCoral):
+    kind==='cucumber'?new T.Mesh(bottom.cucumber,bottomMat):new T.Mesh(reefShells[kind].geometry,reefShells[kind].material);
+   if(kind==='coral')mesh.scale.setScalar(.62);
+   if(kind==='cucumber')mesh.position.y=-.022;
+   mesh.castShadow=mesh.receiveShadow=true;
+   return mesh;
+  });
   this.underwaterScene.add(this.sediment.mesh);
   const octopusSkin=this.material(0xffffff,.79);
   const octopusRim=this.material(0xffffff,.73),octopusFeatures=this.material(0xffffff,.50);

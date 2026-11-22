@@ -54,6 +54,21 @@ import {sectorPlants,shallowSite} from './open-water';
 import {firstEelBed} from './reef-discoveries';
 import {jellySites} from './moon-jellies';
 import {surfaceHeight as waveAt} from './surface-view';
+(window as any).__aimForHarvest=(kind:string,index:number)=>{
+  const animals=(renderer.shallow as any).animals.filter((a:any)=>a.kind===kind&&!a.collected);
+  const target=animals[index];
+  if(!target)return undefined;
+  const p=target.origin;
+  const choices=[[0,1.15,1.25],[-1.22,1.05,0],[0,1.16,-1.24],[1.24,1.07,0]];
+  const eye=choices.map(([dx,dy,dz])=>[p.x+dx,p.y+dy,p.z+dz] as [number,number,number])
+    .find(pos=>meshClearance(pos)<.008&&!blocksCaptureView(pos,[p.x,p.y+.13,p.z]));
+  if(!eye)return undefined;
+  const dx=p.x-eye[0],dy=p.y+.13-eye[1],dz=p.z-eye[2];
+  view.pos=eye;
+  view.yaw=Math.atan2(dx,-dz);
+  view.pitch=Math.atan2(dy,Math.hypot(dx,dz));
+  return target.id;
+};
 (window as any).__inspectArt=(kind:string, side:number, close:boolean)=>{
   paused=true;t=3.2;
   document.querySelector<HTMLButtonElement>('#swim-guide')!.hidden=true;
@@ -888,7 +903,44 @@ try{
   });
   await page.goto(origin.href);
   await page.waitForFunction(()=>document.body.dataset.ready==='true');
-  if(args.includes('--octopus-sequence')){
+  if(args.includes('--harvest')){
+    await page.setViewportSize({width:393,height:852});
+    const position=()=>page.evaluate(()=>document.body.dataset.position.split(',').map(Number));
+    async function pushPad(dx,dy){
+      const {x,y,width,height}=await page.locator('#swim-pad').boundingBox();
+      const cx=x+width/2,cy=y+height/2;
+      await page.mouse.move(cx,cy);
+      await page.mouse.down();
+      await page.mouse.move(cx+dx,cy+dy);
+      await page.waitForTimeout(650);
+      await page.mouse.up();
+      await page.waitForTimeout(300);
+    }
+    const initial=await position();
+    await pushPad(0,-34);
+    assert((await position())[2]<initial[2]-.2,'up on the round stick moves forward');
+    const toggle=page.locator('#landscape');
+    await toggle.click();
+    await page.waitForFunction(()=>document.querySelector('canvas').clientWidth===852);
+    const landscape=await position();
+    await pushPad(30,0);
+    assert((await position())[2]<landscape[2]-.2,'the rotated stick maps physical right to logical up');
+    await page.screenshot({path:resolve(evidence,'landscape.png')});
+    await page.reload();
+    await page.waitForFunction(()=>document.body.dataset.ready==='true');
+    assert.equal(await toggle.getAttribute('aria-pressed'),'true');
+    await toggle.click();
+    await page.waitForFunction(()=>document.querySelector('canvas').clientWidth===393);
+    for(const kind of ['cucumber','urchin','abalone','anemone','coral']){
+      const id=await page.evaluate(kind=>window.__aimForHarvest(kind,0),kind);
+      assert(id,'a shallow specimen is reachable: '+kind);
+      await page.waitForFunction(id=>document.body.dataset.lastCaught===id,id,{timeout:9000});
+    }
+    const profile=await page.evaluate(()=>JSON.parse(localStorage.getItem('blue-hour.snorkel.v1')));
+    assert(['cucumber','urchin','abalone','anemone','coral'].every(kind=>profile.totals[kind]===1));
+    assert.deepEqual(errors,[]);
+    console.log('Verified round stick, rotated input, saved orientation and five live captures.');
+  }else if(args.includes('--octopus-sequence')){
     await page.setViewportSize({width:800,height:480});
     const encoder=spawn('ffmpeg',['-hide_banner','-loglevel','error','-y','-f','image2pipe','-framerate','25',
       '-vcodec','mjpeg','-i','pipe:0','-an','-c:v','libx264','-pix_fmt','yuv420p','-movflags','+faststart',

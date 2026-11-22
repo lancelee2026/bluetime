@@ -1,12 +1,11 @@
 import type { View } from './engine';
 import { shallowSite } from './open-water';
 import type { ShallowLife } from './shallow-life';
-import { CatchLog, complete, countCatches, names, taskList, type CatchKind, type Task } from './catch-log';
+import { CatchLog, catchKinds, complete, countCatches, names, taskList, type CatchKind, type Task } from './catch-log';
 
 type Point = [number, number, number];
 type Hint = 'down' | 'up' | 'seen';
 
-const order: CatchKind[] = ['crab', 'scallop'];
 const gauge = 32;
 
 export class ShoreCatch {
@@ -97,7 +96,7 @@ export class ShoreCatch {
     if(this.log.task==='single')return '上浮前捞齐　'+tally('scallop');
     if(this.log.task==='trail')return '追受惊的'+tally('crab');
     if(this.quietFailure)return this.quietFailure==='startled'?'惊动了生物，浮出水面再试':'浮出水面换气后再试';
-    const text = order.filter(kind=>goals[kind]>0).map(tally).join('  ·  ');
+    const text = catchKinds.filter(kind=>goals[kind]>0).map(tally).join('  ·  ');
     return (this.log.task==='quiet'?'别惊动　':'')+text;
   }
 
@@ -122,7 +121,7 @@ export class ShoreCatch {
     if (!this.countsForTask(caught)) {
       this.extraThisDive = true;
       const gained = this.log.recordExtra(caught);
-      if (!this.log.finished) this.flash(t,gained ? '+'+gained : '✓');
+      if (!this.log.finished) this.flash(t,gained ? names[caught.kind]+' +'+gained : '✓');
       return;
     }
     const ids = this.log.oneDive ? [...this.pending,caught.id] : [caught.id];
@@ -139,7 +138,7 @@ export class ShoreCatch {
       this.nextAt=t+1.65;
       this.strip.classList.add('done');
       this.flash(t,'✓ 已完成　+'+report.gained);
-    } else if (report.gained) this.flash(t,'+'+report.gained);
+    } else if (report.gained) this.flash(t,names[caught.kind]+' +'+report.gained);
     if (report.unlocked.length) {
       const reward=report.unlocked.find(award=>award.reward);
       if (reward) {
@@ -184,7 +183,7 @@ export class ShoreCatch {
     if(target) {
       if(this.focus!==target.id) {
         this.settled=0;
-        this.cue.setAttribute('aria-label','捕捞'+names[target.kind]);
+        this.cue.setAttribute('aria-label',(target.kind==='crab'||target.kind==='scallop'?'捕捞':'采集')+names[target.kind]);
       }
       this.focus=target.id;
       this.cue.classList.toggle('goal',this.countsForTask(target));

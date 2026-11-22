@@ -5,11 +5,11 @@ import { hash, shallowSite, tileSize } from './open-water';
 import { blocksCaptureView, floorAt, rockField, meshClearance } from './landscape';
 import { rigCrab, rigScallop, scallopValves } from './shore-models';
 import { Sediment } from './sediment';
-import { names, type Catch, type CatchKind } from './catch-log';
+import { catchCodes, catchKinds, fixedKinds, names, type Catch, type CatchKind, type FixedKind } from './catch-log';
 
 type Sighting = Catch & { screen: [number, number]; settled: boolean; fled:boolean };
 type CaptureView = {
-  bonuses: Record<CatchKind, boolean>;
+  bonuses: Partial<Record<CatchKind, boolean>>;
   project: (point: [number, number, number]) => [number, number, number];
 };
 type Animal = {
@@ -63,6 +63,7 @@ function bedCenter(tx:number,tz:number): [number,number] {
 
 // Order doubles as the persistent slot ID for earlier local saves.
 const reefKinds = ['crab','scallop','crab','scallop','scallop','crab'] as const;
+const habitatKinds = [...reefKinds,...fixedKinds,...fixedKinds,...fixedKinds];
 const wakeRange=23, unloadRange=30;
 const crabWarning=.24, crabRun=1.85, crabRecovery=3.6;
 
@@ -74,7 +75,7 @@ export class ShallowLife {
   private footTime = 0;
   private claimed=new Set<string>();
   private readonly habitats=new Map<string,{x:number;z:number;animals:Animal[]}>();
-  private readonly stock:Record<CatchKind,Animal[]>={crab:[],scallop:[]};
+  private readonly stock:Record<CatchKind,Animal[]>=Object.fromEntries(catchKinds.map(kind=>[kind,[] as Animal[]])) as Record<CatchKind,Animal[]>;
   private readonly createAnimal:(kind:CatchKind)=>Animal;
   nearCatchBed=false;
   get activeBeds(){return this.habitats.size;}
@@ -90,7 +91,7 @@ export class ShallowLife {
 
   constructor(scene: TT.Object3D, crab: TT.BufferGeometry, crabMaterial: TT.MeshStandardMaterial,
     shell: TT.BufferGeometry, shellMaterial: TT.Material, mantleMaterial: TT.Material,
-    private readonly sediment: Sediment) {
+    private readonly sediment: Sediment, makeSpecimen: (kind: FixedKind) => TT.Mesh) {
     scene.add(this.group);
     const valve = scallopValves(shell);
     const ligament = new T.CapsuleGeometry(.012, .12, 4, 10);
@@ -107,15 +108,29 @@ export class ShallowLife {
         this.geometries.push(...rig.geometries);
         group.add(rig.mesh);
         animal.stride=rig.stride;
-      }else{
+      }else if(kind==='scallop'){
         const rig=rigScallop(valve,ligament,mantle,shellMaterial,mantleMaterial);
         group.add(rig.body);
         animal.shell=rig.pose;
-      }
+      }else group.add(makeSpecimen(kind));
       return animal;
     };
     for(const [id,kind,dx,dz,size,yaw] of placements)
       this.addAnimal(id,kind,shallowSite.x+dx,shallowSite.z+dz,size,yaw,0);
+    const occupied=placements.map(([, ,dx,dz])=>[dx,dz]);
+    for(let i=0;i<fixedKinds.length*3;i++){
+      const kind=fixedKinds[i%fixedKinds.length];
+      for(let attempt=0;attempt<40;attempt++){
+        const seed=i*41+attempt;
+        const dx=(hash(seed,349)-.5)*14,dz=(hash(seed,739)-.5)*14;
+        if(Math.hypot(dx,dz)>8.5||occupied.some(([x,z])=>Math.hypot(dx-x,dz-z)<1.04))continue;
+        const x=shallowSite.x+dx,z=shallowSite.z+dz,y=floorAt(x,z);
+        if(meshClearance([x,y+.26,z],.23)>.004||rockField(x,y+.30,z)<.5)continue;
+        occupied.push([dx,dz]);
+        this.addAnimal(catchCodes[kind]+(i+1),kind,x,z,.82+hash(seed,801)*.25,hash(seed,101)*6.28,0);
+        break;
+      }
+    }
     this.reset();
   }
 
@@ -168,7 +183,7 @@ export class ShallowLife {
       const animals:Animal[]=[];
       const xMin=Math.max(tx*tileSize+1.1,bx-7.8),xMax=Math.min((tx+1)*tileSize-1.1,bx+7.8);
       const zMin=bz-8.8,zMax=bz+8.8;
-      for(const [slot,kind] of reefKinds.entries()){
+      for(const [slot,kind] of habitatKinds.entries()){
         for(let tryIndex=0;tryIndex<22;tryIndex++){
           const sample=slot*47+tryIndex*2;
           const px=T.MathUtils.lerp(xMin,xMax,hash(tx*271+sample,tz*131+71));
@@ -178,7 +193,7 @@ export class ShallowLife {
           const y=floorAt(px,pz);
           if(rockField(px,y+.30,pz)<=.50||meshClearance([px,y+.35,pz],.22)>=.005)continue;
           const angle=(2*hash(tx*271+slot,tz*131+107)-1)*Math.PI;
-          animals.push(this.addAnimal(kind==='crab'?'c:'+key+':'+slot:'s:'+key+':'+slot,
+          animals.push(this.addAnimal(catchCodes[kind]+':'+key+':'+slot,
             kind,px,pz,.77+.16*Math.abs(Math.cos(angle)),angle,time));
           break;
         }
@@ -257,6 +272,7 @@ export class ShallowLife {
       if(!near)continue;
       this.nearCatchBed ||= Math.hypot(x-p.x,y-p.y,z-p.z)<9;
       const reward = captureView.bonuses[animal.kind];
+      const mobile=animal.kind==='crab'||animal.kind==='scallop';
       const crab = animal.kind === 'crab';
       if(crab&&!animal.walking&&!animal.fleeing&&time>animal.leaveAt&&time>animal.until)
         this.wander(animal,time);
@@ -332,14 +348,14 @@ export class ShallowLife {
       if (!seen && distance > 1.7) continue;
       const point: [number, number, number] = [p.x, p.y+.13, p.z];
       if (blocksCaptureView(view.pos, point)) continue;
-      if (!fleeing && (!crab||animal.startleArmed) && time > animal.until && distance < (crab ? 1.72 : 1.58)
+      if (mobile && !fleeing && (!crab||animal.startleArmed) && time > animal.until && distance < (crab ? 1.72 : 1.58)
         && (speed > (crab && reward ? 1.32 : .94) || distance < .89)) {
         this.flee(animal, x, z, time, crab);
         continue;
       }
-      const reach = reward && !crab ? 3.15 : 2.75;
+      const reach = reward && !crab ? 3.15 : mobile ? 2.75 : 2.4;
       if (!seen || fleeing || distance > reach) continue;
-      const score = Math.hypot(sx,sy+.04)*2 + distance*.20;
+      const score = Math.hypot(sx,sy+.04)*2 + distance*.20+(mobile?0:.08);
       if (score >= best) continue;
       this.active = {animal,sighting:{id:animal.id,kind:animal.kind,screen:[sx,sy],fled:animal.alerted,
         settled:Math.abs(sx)<.67&&Math.abs(sy+.04)<.72}};

@@ -153,7 +153,7 @@ export class ReefAnemones {
   private readonly eye=new T.Vector3();
 
   constructor(private readonly scene:TT.Object3D,terrain:TT.Group,
-      material:TT.MeshStandardMaterial,depth:TT.MeshDepthMaterial){
+      private readonly material:TT.MeshStandardMaterial,private readonly depth:TT.MeshDepthMaterial){
     const ray=new T.Raycaster();
     for(const site of sites){
       const [x,z,,height]=rockSpecs[site.rock];
@@ -173,6 +173,12 @@ export class ReefAnemones {
       scene.add(mesh);
       this.specimens.push({mesh,normal,rock:site.rock,first:surface.point.clone(),variant:site.variant});
     }
+  }
+
+  collectible(){
+    const mesh=new T.Mesh(this.models[1].far,this.material);
+    mesh.customDepthMaterial=this.depth;
+    return mesh;
   }
 
   update(eye:[number,number,number],quality:number){

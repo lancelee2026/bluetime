@@ -15,7 +15,7 @@ globalThis.localStorage = {
 
 const log = new CatchLog();
 await log.load();
-assert.equal(taskList.length, 5);
+assert.equal(taskList.length, 10);
 assert.equal(log.task, 'mixed');
 const first = log.finishDive(['c1','c1','bad-id']);
 assert.equal(first.gained,20);
@@ -65,6 +65,26 @@ assert(split.task);
 assert.equal(incidental.score-extraBefore,115,'an extra and a subsequent goal only award base points once');
 await split.saved;
 await log.finishDive([]).saved;
+const resources=new CatchLog();
+await resources.load();
+for(const [kind,code,goal] of [['cucumber','h',8],['urchin','u',8],['abalone','b',6],['anemone','a',6],['coral','r',8]]){
+  resources.chooseTask(kind);
+  const ids=Array.from({length:goal},(_,i)=>code+':-1:0:'+(10+i));
+  const almost=resources.finishDive(ids.slice(0,-1));
+  assert.equal(almost.task,false);
+  assert.equal(resources.finishDive([ids[0]]).gained,0);
+  const last=resources.finishDive(ids.slice(-1));
+  assert.equal(last.task,true);
+  await last.saved;
+  assert.equal(resources.taskCounts(kind)[kind],goal);
+}
+resources.setLandscape(true);
+await resources.finishDive([]).saved;
+const updated=new CatchLog();
+await updated.load();
+assert.equal(updated.landscape,true);
+assert.equal(updated.taskCounts('coral').coral,8);
+
 const keys = [...storage.keys()];
 storage.set(keys[0],'{incomplete');
 const corrupt = new CatchLog();
@@ -72,4 +92,4 @@ await corrupt.load();
 assert.equal(corrupt.canSave,false);
 await corrupt.finishDive(['c1','s1','s2']).saved;
 assert.equal(storage.get(keys[0]),'{incomplete','unreadable history is preserved');
-console.log('PASS five task rules, duplicate protection, independent progress, score and bonus effects, restore, corrupted save');
+console.log('PASS ten task rules, duplicate protection, independent progress, score and bonus effects, restore, corrupted save');

@@ -1,5 +1,6 @@
 import './style.css';
 import { CatchLog } from './catch-log';
+import { installDiveControls } from './dive-controls';
 import { DiveSound } from './dive-sound';
 import { CanyonRenderer, type View } from './engine';
 import { installHostLayout } from './host-layout';
@@ -26,6 +27,7 @@ let t = 0, last = 0, lastDraw = 0, frame = 0, draws = 0;
 let ready = false, paused = false, lost = false;
 type TouchAction = 'starting' | 'looking' | 'swimming';
 let pointer: number | null = null;
+let steeringWithPad=false;
 let touchAction: TouchAction = 'starting', px = 0, py = 0, moved = 0, turnAt = -1;
 let thrust = 0, slide = 0, lift = 0, guideUntil = -1, aimPitch = 0, slow = 0;
 let swimYaw=view.yaw, swimPitch=view.pitch, slideYaw=view.yaw;
@@ -44,8 +46,18 @@ function useSound() {
 }
 soundButton.addEventListener('click',()=>{sound.toggle();syncSound();});
 
+const controls=installDiveControls(()=>{
+  if(!ready)return;
+  if(guideUntil>=0)guideUntil=-1;
+  steeringWithPad=pointer!==null;
+  if(!padSound){useSound();padSound=true;}
+  wake();
+},()=>renderer?.resize(),enabled=>log.setLandscape(enabled));
+let padSound=false;
+
 function startGuide(direction:'down'|'up') {
   release();
+  controls.release();
   wake();
   useSound();
   aimPitch=direction==='down'?-.61:.78;
@@ -55,7 +67,7 @@ function startGuide(direction:'down'|'up') {
 function loop(now:number) {
   frame=requestAnimationFrame(loop);
   if(!ready||paused||lost)return;
-  const relaxed=pointer===null&&keys.size===0&&now-lastIntent>3200;
+  const relaxed=pointer===null&&!controls.engaged&&keys.size===0&&now-lastIntent>3200;
   if(now-lastDraw<(relaxed?30:10))return;
   const raw=last?(now-last)*.001:0;
   const dt=Math.min(.057,raw);
@@ -69,9 +81,15 @@ function loop(now:number) {
   // A drag from rest can adjust the view. A held swim keeps propulsion while steering.
   if(pointer!==null && ((touchAction==='starting' && thrust>.44) || (touchAction==='looking' && !turning)))
     touchAction='swimming';
-  const forward=(keys.has('w')||keys.has('arrowup')||guided||(pointer!==null&&touchAction!=='looking')?1:0)
+  const canvasSwim=pointer!==null&&!steeringWithPad&&!controls.engaged&&touchAction!=='looking';
+  let forward=(keys.has('w')||keys.has('arrowup')||guided||canvasSwim?1:0)
     -(keys.has('s')||keys.has('arrowdown')?1:0);
-  const lateral=(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0);
+  let lateral=(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0);
+  forward+=controls.axis.forward;
+  lateral+=controls.axis.lateral;
+  const magnitude=Math.max(1,Math.hypot(forward,lateral));
+  forward/=magnitude;
+  lateral/=magnitude;
   const vertical=(keys.has('e')?1:0)-(keys.has('q')?1:0);
   const limit=keys.has('shift')?.47:1;
   if(forward){swimYaw=view.yaw;swimPitch=view.pitch;}
@@ -152,13 +170,15 @@ canvas.addEventListener('pointerdown',event=>{
   useSound();wake();
   guideUntil=-1;
   pointer=event.pointerId;
+  steeringWithPad=controls.engaged;
   px=event.clientX;py=event.clientY;moved=0;
   touchAction=thrust>.44?'swimming':'starting';
   canvas.setPointerCapture(pointer);
 });
 canvas.addEventListener('pointermove',event=>{
   if(pointer!==event.pointerId)return;
-  const dx=event.clientX-px,dy=event.clientY-py;
+  const x=event.clientX-px,y=event.clientY-py;
+  const dx=controls.rotated?y:x,dy=controls.rotated?-x:y;
   if(dx||dy){
     moved+=Math.abs(dx)+Math.abs(dy);
     if(moved>5){
@@ -170,7 +190,7 @@ canvas.addEventListener('pointermove',event=>{
   }
   px=event.clientX;py=event.clientY;
 });
-function release(){pointer=null;moved=0;}
+function release(){pointer=null;moved=0;steeringWithPad=false;}
 for(const event of ['pointerup','pointercancel','lostpointercapture'] as const)
   canvas.addEventListener(event, e=>{if(pointer===e.pointerId)release();});
 
@@ -189,11 +209,10 @@ addEventListener('keydown',event=>{
 });
 addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
 addEventListener('blur',()=>{keys.clear();release();});
-addEventListener('resize',()=>renderer?.resize());
 document.addEventListener('visibilitychange',()=>{
   sound.setActive(!paused&&!document.hidden);
   if(document.hidden){
-    cancelAnimationFrame(frame);release();keys.clear();
+    cancelAnimationFrame(frame);release();controls.release();keys.clear();
   }else if(ready){
     last=lastDraw=0;
     frame=requestAnimationFrame(loop);
@@ -210,6 +229,7 @@ async function init(){
     await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
     renderer=new CanyonRenderer(canvas,side=>sound.breath(side));
     await Promise.all([renderer.ready,log.load()]);
+    controls.setLandscape(log.landscape);
     if(location.hash==='#credits')location.hash='game';
     shore=new ShoreCatch(view,renderer.shallow,log,point=>renderer.project(point),startGuide);
     ready=true;
