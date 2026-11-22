@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -488,6 +490,27 @@ let dolphinEye:T.Vector3|undefined,dolphinAim:T.Vector3|undefined;
   }
   return {frames,overflow};
 };
+let survey:{center:any;start:number}|undefined;
+(window as any).__octopusSequence=(frame:number)=>{
+  paused=true;
+  const animal=renderer.octopus,rig=animal as any;
+  survey??={center:animal.group.position.clone(),start:t+3};
+  const center=survey.center;
+  // Stay still for three seconds, then move one observer into alert range.
+  const eye:[number,number,number]=[center.x+.7,center.y+1.32,center.z+(frame<75?4.9:2.50)];
+  const clock=survey.start+frame*.04;
+  animal.update(clock,eye,1);
+  const subject=animal.group.position.clone().add(new T.Vector3(0,.12,0));
+  const camera=subject.clone().add(new T.Vector3(-1.23,.87,1.53));
+  const line=subject.clone().sub(camera);
+  view.pos=camera.toArray();view.yaw=Math.atan2(line.x,-line.z);view.pitch=Math.atan2(line.y,Math.hypot(line.x,line.z));
+  document.querySelector<HTMLButtonElement>('#swim-guide')!.hidden=true;
+  (renderer as any).camera.fov=34;(renderer as any).camera.updateProjectionMatrix();
+  renderer.advance(clock,view);renderer.render(view,clock,false);
+  document.querySelector('#depth')!.textContent=(9-camera.y).toFixed(1)+' m';
+  return {state:animal.state,arms:rig.joints.map((arm:any)=>arm[18].world.toArray()),
+    planted:rig.pads.filter((pad:any)=>pad.planted).length};
+};
 let octopusThreat:[number,number,number]|undefined;
 let octopusShotTime=0;
 (window as any).__octopusShot=(offset:number)=>{
@@ -865,7 +888,32 @@ try{
   });
   await page.goto(origin.href);
   await page.waitForFunction(()=>document.body.dataset.ready==='true');
-  if(crabClaws){
+  if(args.includes('--octopus-sequence')){
+    await page.setViewportSize({width:800,height:480});
+    const encoder=spawn('ffmpeg',['-hide_banner','-loglevel','error','-y','-f','image2pipe','-framerate','25',
+      '-vcodec','mjpeg','-i','pipe:0','-an','-c:v','libx264','-pix_fmt','yuv420p','-movflags','+faststart',
+      resolve(evidence,'octopus.mp4')],{stdio:['pipe','ignore','inherit']});
+    const closed=once(encoder,'close');
+    const frames=[];
+    try{
+      for(let i=0;i<=145;i++){
+        frames.push(await page.evaluate(frame=>window.__octopusSequence(frame),i));
+        const shot=await page.screenshot({type:'jpeg',quality:88});
+        if(!encoder.stdin.write(shot))await once(encoder.stdin,'drain');
+      }
+    }finally{encoder.stdin.end();}
+    assert.equal((await closed)[0],0);
+    assert(frames.slice(0,75).every(f=>f.state==='resting'));
+    assert(frames.slice(75).some(f=>f.state==='retreating'));
+    const resting=frames.slice(0,75);
+    for(let a=0;a<8;a++){
+      const start=resting[0].arms[a];
+      assert(resting.some(f=>Math.hypot(...f.arms[a].map((v,k)=>v-start[k]))>.025),'arm '+a+' explores at rest');
+    }
+    assert(resting.some(f=>f.planted>=2&&f.planted<=6),'some arms hold while others explore');
+    assert.deepEqual(errors,[]);
+    console.log('Rendered resting and retreating arms at 25 fps.');
+  }else if(crabClaws){
     const armMotion=[];
     for(const [name,angle,elevation] of [['front',.16,.53],['side',Math.PI/2,.34],['high',.1,1.46]]){
       const renderPose=async (label,gape)=>{

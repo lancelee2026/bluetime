@@ -76,15 +76,15 @@ const restingArms=[
 ];
 
 type Joint={rest:TT.Vector3;settled:TT.Vector3;point:TT.Vector3;turn:TT.Quaternion;rim:TT.Vector3;
-  outward:TT.Vector3;across:TT.Vector3;radius:number};
-type Binding={arm:number;at:number;weight:number;neighbors?:number[]};
+  world:TT.Vector3;outward:TT.Vector3;across:TT.Vector3;radius:number};
+type Binding={arm:number;at:number;weight:number};
 type Surface={mesh:TT.Mesh;rest:Float32Array;normals:Float32Array};
 type SkinMesh=Surface&{bindings:Binding[]};
 
 function armJoints(){
   return octopusArms.map(arm=>arm.map(data=>({
     rest:new T.Vector3(...data.slice(0,3)),settled:new T.Vector3(),point:new T.Vector3(),turn:new T.Quaternion(),
-    rim:new T.Vector3(...data.slice(3,6)),outward:new T.Vector3(...data.slice(6,9)),
+    world:new T.Vector3(),rim:new T.Vector3(...data.slice(3,6)),outward:new T.Vector3(...data.slice(6,9)),
     across:new T.Vector3(...data.slice(9,12)),radius:data[12],
   })));
 }
@@ -111,34 +111,6 @@ function bindArms(geometry:TT.BufferGeometry,arms:Joint[][]):Binding[]{
     const webWeight=1-smooth(Math.sqrt(best),.043,.092);
     const weight=smooth(at,1,6)*T.MathUtils.lerp(webWeight,1,smooth(at,7,12));
     bindings.push({arm,at,weight});
-  }
-  // Nearby turns in a curled tip can be closer than the adjacent centreline segment.
-  // Keep the longitudinal binding continuous along the actual connected skin.
-  const edges=Array.from({length:bindings.length},()=>new Set<number>());
-  const index=geometry.index!.array;
-  for(let i=0;i<index.length;i+=3){
-    for(let k=0;k<3;k++){
-      const a=index[i+k],b=index[i+(k+1)%3];
-      if(Math.min(bindings[a].at,bindings[b].at)<7)continue;
-      edges[a].add(b);edges[b].add(a);
-    }
-  }
-  let coordinates=Float32Array.from(bindings,binding=>binding.at);
-  const next=coordinates.slice();
-  for(let pass=0;pass<9;pass++){
-    for(let i=0;i<coordinates.length;i++){
-      if(!edges[i].size)continue;
-      let sum=0;
-      let count=0;
-      for(const j of edges[i])if(bindings[i].arm===bindings[j].arm){sum+=coordinates[j];count++;}
-      if(count)next[i]=(bindings[i].at*.09+sum/count*.91)*.45+coordinates[i]*.55;
-    }
-    coordinates.set(next);
-  }
-  for(let i=0;i<coordinates.length;i++){
-    const binding=bindings[i];
-    binding.at=coordinates[i];
-    if(binding.at>8&&edges[i].size)binding.neighbors=[...edges[i]];
   }
   return bindings;
 }
@@ -168,7 +140,6 @@ export class ReefOctopus {
 
   private readonly joints=armJoints();
   private readonly skin:SkinMesh;
-  private readonly armDisplacement:Float32Array;
   private readonly features:Surface;
   private readonly cups:TT.InstancedMesh;
   private readonly pose=new T.Object3D();
@@ -180,8 +151,8 @@ export class ReefOctopus {
   private readonly radial=new T.Vector3();
   private readonly other=new T.Vector3();
   private readonly rotation=new T.Quaternion();
-  private readonly restRotation=new T.Quaternion();
   private readonly reach=new Float32Array(armCount).fill(1);
+  private readonly pads=Array.from({length:armCount},()=>({site:new T.Vector3(),planted:false}));
   private route:Point[]=[];
   private trail:Point[]=[];
   private waypoint=0;
@@ -210,7 +181,6 @@ export class ReefOctopus {
     const mesh=new T.Mesh(geometry,skin);
     mesh.castShadow=mesh.receiveShadow=true;
     this.skin={mesh,rest,normals,bindings:bindArms(geometry,this.joints)};
-    this.armDisplacement=new Float32Array(rest.length);
     this.group.add(mesh);
     const featureGeometry=decodeAuditedGeometry(octopusLandmarks);
     const featureMesh=new T.Mesh(featureGeometry,features);
@@ -236,34 +206,64 @@ export class ReefOctopus {
     const base=floorAt(position.x,position.z);
     for(let a=0;a<armCount;a++){
       const arm=this.joints[a],origin=arm[0].rest;
-      const explore=a===2||a===5 ? Math.max(0,Math.sin(time*.69+a*1.8))**3:0;
       const [length,splay,settle]=restingArms[a];
+      // A reach travels out along one arm. Between reaches its distal pad
+      // bears on the same patch of sand while the proximal arm gathers.
+      const cycle=time*(.21+.024*a)+a*.618;
+      const direction=Math.atan2(arm[10].rest.x-origin.x,arm[10].rest.z-origin.z);
+      const outwardX=Math.sin(direction),outwardZ=Math.cos(direction);
+      const flight=this.glide;
       const build=(reach:number)=>{
-        for(let j=0;j<jointCount;j++){
+        for(let j=0;j<=7;j++){
           const joint=arm[j],rest=joint.rest;
-          const active=smooth(j,0,14),tip=smooth(j,6,14);
-          const tuck=1-active*(1-length*reach+this.compress*.17);
-          const spread=splay*active,cs=Math.cos(spread),sn=Math.sin(spread);
+          const distal=smooth(j,1,20),mid=Math.sin(Math.PI*j/(jointCount-1));
+          const phase=(cycle-.23*distal)%1;
+          const lift=Math.sin(Math.PI*smooth(phase,.08,.61))**2;
+          const stroke=Math.sin(2*Math.PI*smooth(phase,.06,.88));
+          const grip=1-smooth(phase,.08,.27)+smooth(phase,.46,.65);
+          const sand=(1-flight)*(1-.65*this.compress);
+          const gather=1-distal*(1-length*reach+.11*this.compress);
+          const spread=(splay+.25*sand*stroke)*smooth(j,0,16);
           const dx=rest.x-origin.x,dz=rest.z-origin.z;
-          const x=origin.x+(cs*dx+sn*dz)*tuck+tip*explore*.045*(1-this.glide);
-          const z=origin.z+(cs*dz-sn*dx)*tuck;
+          const cs=Math.cos(spread),sn=Math.sin(spread);
+          const extension=.084*sand*lift*distal;
+          const x=origin.x+(cs*dx+sn*dz)*gather+outwardX*extension;
+          const z=origin.z+(cs*dz-sn*dx)*gather+outwardZ*extension;
           const wx=position.x+c*x+s*z,wz=position.z+c*z-s*x;
           const bed=floorAt(wx,wz)-base;
-          const y=rest.y*(1-tip*(settle+this.compress*.18))+bed*smooth(j,0,8)*(1-this.glide*.55)
-            +tip*explore*.071*(1-this.glide);
+          const y=bed*smooth(j,0,7)+rest.y*(1-settle*distal)
+            +sand*(lift*(.085*mid+.047*distal)+.032*mid*grip);
           joint.settled.set(x,y,z);
           joint.point.copy(joint.settled);
           this.sweepArm(joint.point,j,a);
         }
-        const curlBase=arm[13];
-        this.fromAxis.subVectors(arm[15].rest,arm[11].rest).normalize();
-        this.toAxis.subVectors(arm[15].point,arm[11].point).normalize();
-        this.rotation.setFromUnitVectors(this.fromAxis,this.toAxis);
-        // Preserve the small curled tip as one continuous curve during the sweep.
-        for(let j=14;j<jointCount;j++){
-          const joint=arm[j];
-          this.point.copy(joint.rest).sub(curlBase.rest).applyQuaternion(this.rotation).add(curlBase.point);
-          joint.point.lerp(this.point,smooth(j,13,22)*.82);
+        // Integrate bend along the tapered wrist. The bend moves outward as
+        // the pad lifts; during a jet each wrist feeds into the wake behind it.
+        const side=Math.sign(splay);
+        const start=arm[7].point,prev=arm[6].point;
+        const measured=Math.atan2(start.x-prev.x,start.z-prev.z);
+        const bearing=direction+Math.atan2(Math.sin(measured-direction),Math.cos(measured-direction));
+        const yawToWake=-bearing;
+        for(let j=8;j<jointCount;j++){
+          const u=(j-7)/(jointCount-1-7),joint=arm[j],last=arm[j-1];
+          const phase=(cycle-u*.23)%1;
+          const lift=Math.sin(Math.PI*smooth(phase,.08,.61))**2;
+          const curl=side*(1.6+1.1*Math.sin(a*2.3)+1.25*Math.cos(phase*2*Math.PI));
+          const arc=bearing+curl*u*u;
+          const follow=smooth(u,0,.62)*flight;
+          const flow=bearing+yawToWake*follow+(arc-bearing)*(1-follow*.89)
+            +follow*(.39*Math.sin(this.flowPhase*.68-u*3.5+a)-this.turnFlex*.23);
+          const stride=joint.rest.distanceTo(last.rest)*reach;
+          joint.settled.copy(last.settled);
+          joint.settled.x+=stride*Math.sin(arc);
+          joint.settled.z+=stride*Math.cos(arc);
+          const x=last.point.x+stride*Math.sin(flow),z=last.point.z+stride*Math.cos(flow);
+          const ground=floorAt(position.x+c*x+s*z,position.z+c*z-s*x)-base;
+          const pad=joint.rest.y+ground;
+          const raised=.095*lift*Math.sin(u*Math.PI*.82)+.035*u*u*(1+Math.sin(a+phase*6));
+          const y=(pad+raised)*(1-flight)+(start.y+.055*u+.061*Math.sin(this.flowPhase*.71-2.8*u+a)*u)*flight;
+          joint.point.set(x,T.MathUtils.lerp(start.y,y,smooth(u,0,.49)),z);
+          joint.settled.y=joint.point.y;
         }
       };
       const previous=this.reach[a];
@@ -279,6 +279,47 @@ export class ReefOctopus {
       }
       this.reach[a]+=(clear-previous)*(1-Math.exp(-dt*(clear<previous?26:5)));
       if(Math.abs(this.reach[a]-previous)>.009)build(this.reach[a]);
+      const pad=this.pads[a],contact=arm[16].point;
+      const padPhase=(cycle-.23*(16-7)/16)%1;
+      const canPlant=flight<.19&&(padPhase<.12||padPhase>.62);
+      this.point.set(position.x+c*contact.x+s*contact.z,0,position.z+c*contact.z-s*contact.x);
+      if(!canPlant)pad.planted=false;
+      else if(!pad.planted){
+        pad.site.copy(this.point);
+        pad.site.y=floorAt(pad.site.x,pad.site.z)+arm[16].radius*1.35;
+        pad.planted=true;
+      }
+      const gripWeight=(1-smooth(padPhase,.03,.12)+smooth(padPhase,.62,.73))*(1-smooth(flight,.03,.19));
+      const padShift=this.other.set(pad.site.x-this.point.x,pad.site.y-position.y-contact.y,pad.site.z-this.point.z);
+      if(padShift.length()>.18)pad.planted=false;
+      // Integrate in world space. A planted end resists sliding and a free
+      // end follows the previous position of the mantle through a turn.
+      for(let j=0;j<jointCount;j++){
+        const joint=arm[j],p=joint.point,distal=smooth(j,1,21);
+        const phase=(cycle-.23*distal)%1;
+        const grip=1-smooth(phase,.08,.27)+smooth(phase,.46,.65);
+        this.point.set(position.x+c*p.x+s*p.z,position.y+p.y,position.z+c*p.z-s*p.x);
+        if(pad.planted){
+          const weight=gripWeight*smooth(j,5,16);
+          this.point.addScaledVector(padShift,weight);
+        }
+        const delay=distal*(flight*(.13+.012*a)+(1-flight)*(.026+.28*grip));
+        if(dt===0||joint.world.distanceToSquared(this.point)>2)joint.world.copy(this.point);
+        else joint.world.lerp(this.point,1-Math.exp(-dt/(.003+delay)));
+        const wx=joint.world.x-position.x,wz=joint.world.z-position.z;
+        p.set(c*wx-s*wz,joint.world.y-position.y,s*wx+c*wz);
+        if(j){
+          const prev=arm[j-1];
+          const wanted=j>7?joint.rest.distanceTo(prev.rest)*this.reach[a]:joint.settled.distanceTo(prev.settled);
+          this.offset.subVectors(p,prev.point);
+          const span=Math.max(.0001,this.offset.length());
+          // Limit local stretch without rigidly translating a whole curled tip.
+          p.copy(prev.point).addScaledVector(this.offset,clamp(span,wanted*.87,wanted*1.10)/span);
+        }
+        const worldX=position.x+c*p.x+s*p.z,worldZ=position.z+c*p.z-s*p.x;
+        p.y=Math.max(p.y,floorAt(worldX,worldZ)-position.y+joint.radius*1.25);
+        joint.world.set(worldX,position.y+p.y,worldZ);
+      }
       for(let j=0;j<jointCount;j++){
         const start=arm[Math.max(0,j-1)],end=arm[Math.min(jointCount-1,j+1)];
         this.fromAxis.subVectors(end.rest,start.rest).normalize();
@@ -289,18 +330,18 @@ export class ReefOctopus {
   }
 
   private sweepArm(p:TT.Vector3,j:number,arm:number) {
-    const outer=smooth(j,1,19);
-    const drag=this.glide*outer;
-    const phase=this.flowPhase*.67-j*.19+arm*.42;
-    const lag=this.turnFlex*outer*(.055+.038*smooth(p.z,.05,.44));
+    const outer=smooth(j,1,19),drag=this.glide*outer;
+    const phase=this.flowPhase-j*.13+arm*.57;
     const span=Math.hypot(p.x,p.z-.04);
-    p.x=p.x*(1-drag*(.25+.11*this.jet))+drag*Math.sin(phase)*.020-lag;
-    p.z=p.z*(1-drag*.10)+drag*span*(.56-.055*this.jet);
-    p.y+=drag*(.058+.021*Math.sin(phase-.74)+.022*this.jet)+Math.abs(lag)*.18;
+    const lag=this.turnFlex*outer*.07;
+    const bend=Math.sin(phase)*.034+Math.sin(phase*.49+arm)*.021;
+    p.x=p.x*(1-drag*(.40+.12*this.jet))+drag*bend-lag;
+    p.z+=drag*(span*.82+.055*this.jet);
+    p.y+=drag*(.075+.039*Math.cos(phase))+.018*Math.abs(lag);
   }
 
   private armRadius(at:number) {
-    const middle=smooth(at,2,8)*(1-.72*smooth(at,16,23));
+    const middle=smooth(at,2,8)*(1-.85*smooth(at,15,23));
     return 1+middle*(.15+.23*this.glide);
   }
 
@@ -311,30 +352,9 @@ export class ReefOctopus {
     const height=1+mantle*(.097*breath-this.compress*.17+this.glide*(.16-.29*this.jet));
     const bend=this.turnFlex*neck;
     p.x=p.x*width-.095*bend;
-    p.y=p.y*height+mantle*(-.028+this.glide*.037)+p.x*bend*.105;
+    p.y=p.y*height+mantle*(-.062+this.glide*.056)+p.x*bend*.105;
     p.z-=mantle*(.041+this.glide*(.027+.087*this.jet));
     n.set(n.x/width,n.y/height,n.z-.25*bend*n.x).normalize();
-  }
-
-  private smoothArmTips(position:TT.BufferAttribute) {
-    const {rest,bindings}=this.skin;
-    const posed=position.array;
-    const motion=this.armDisplacement;
-    // Average movement along the actual connected skin to remove pointy
-    // transitions where two parts of a tightly curled tip are close together.
-    for(let pass=0;pass<3;pass++){
-      for(let i=0;i<motion.length;i++)motion[i]=posed[i]-rest[i];
-      for(let i=0;i<bindings.length;i++){
-        const {at,neighbors}=bindings[i];
-        if(!neighbors)continue;
-        const influence=.64*smooth(at,8,12);
-        this.offset.set(0,0,0);
-        for(const j of neighbors)this.offset.add(this.other.fromArray(motion,j*3));
-        this.point.fromArray(motion,i*3).lerp(this.offset.multiplyScalar(1/neighbors.length),influence)
-          .add(this.other.fromArray(rest,i*3));
-        position.setXYZ(i,this.point.x,this.point.y,this.point.z);
-      }
-    }
   }
 
   private rebuild(time:number,dt:number) {
@@ -349,7 +369,7 @@ export class ReefOctopus {
       this.point.fromArray(rest,i*3);
       this.normal.fromArray(normals,i*3);
       if(weight>0.001){
-        this.rotation.copy(a.turn).slerp(b.turn,u).slerp(this.restRotation,.18*smooth(at,16,22));
+        this.rotation.copy(a.turn).slerp(b.turn,u);
         this.offset.copy(a.rest).lerp(b.rest,u);
         this.other.copy(this.point).sub(this.offset);
         // Sweep the centreline and carry the local section with it.
@@ -366,7 +386,6 @@ export class ReefOctopus {
       position.setXYZ(i,this.point.x,this.point.y,this.point.z);
       normal.setXYZ(i,this.normal.x,this.normal.y,this.normal.z);
     }
-    this.smoothArmTips(position as TT.BufferAttribute);
     position.needsUpdate=normal.needsUpdate=true;
     const featurePosition=this.features.mesh.geometry.attributes.position;
     const featureNormal=this.features.mesh.geometry.attributes.normal;
@@ -382,7 +401,7 @@ export class ReefOctopus {
     let index=0;
     for(const arm of this.joints)for(let j=0;j<jointCount;j+=2){
       const joint=arm[j];
-      this.rotation.copy(joint.turn).slerp(this.restRotation,.18*smooth(j,16,22));
+      this.rotation.copy(joint.turn);
       const scale=this.armRadius(j),cupSize=joint.radius*scale;
       for(const side of [-.5,.5]){
         this.pose.position.copy(joint.rim).addScaledVector(joint.across,side).sub(joint.rest)
@@ -442,7 +461,7 @@ export class ReefOctopus {
     }
     if(this.state==='alert'&&time-this.since>.28)this.hide(time,eye);
     const isRetreating=this.state==='retreating',isReturning=this.state==='returning';
-    this.glide+=((isRetreating?1:isReturning?.68:0)-this.glide)*(1-Math.exp(-dt*(isRetreating?5.7:4.4)));
+    this.glide+=((isRetreating?1:isReturning?.07:0)-this.glide)*(1-Math.exp(-dt*(isRetreating?5.7:4.4)));
     this.flowPhase+=dt*(isRetreating?5.4:3.5);
     this.jet=Math.max(0,Math.sin(this.flowPhase))**2;
     if(isRetreating){
@@ -462,7 +481,7 @@ export class ReefOctopus {
       }
     }else if(this.state==='returning'){
       if(distance<3.3)this.hide(time,eye);
-      else if(this.follow(dt,(.50+.42*this.jet)*(.60+.40*this.glide)))this.state='resting';
+      else if(this.follow(dt,.32+.10*this.jet))this.state='resting';
     }
     if(!isRetreating&&!isReturning)this.turnRate*=Math.exp(-dt*6);
     this.turnFlex+=(this.turnRate/2.05-this.turnFlex)*(1-Math.exp(-dt*7));
@@ -508,10 +527,15 @@ export function chromatophores(material: TT.MeshStandardMaterial,camouflage:{val
     float lightFlesh=smoothstep(.18,.79,cloud+.35*(cells-.5));
     float basePigment=dot(diffuseColor.rgb,vec3(.30,.57,.13));
     diffuseColor.rgb=mix(vec3(basePigment*1.13,basePigment*1.07,basePigment*.93),diffuseColor.rgb,.60);
-    vec3 flesh=mix(vec3(.64,.62,.62),vec3(1.38,1.37,1.21),lightFlesh);
+    float amber=pigmentField(skinUV*52.+cells*1.6);
+    float islands=smoothstep(.45,.65,cloud+.64*(cells-.5)+.23*(amber-.5));
+    float stipple=pigmentField(skinUV*79.+cloud);
+    vec3 flesh=mix(vec3(.47,.40,.37),vec3(1.92,1.86,1.55),islands);
+    flesh*=mix(.75,1.18,smoothstep(.32,.68,stipple));
+    flesh+=vec3(.78,.76,.65)*smoothstep(.64,.82,amber)*smoothstep(.37,.66,cells);
     flesh*=mix(1.,.71,freckles)*(.94+.13*grain);
     vec3 sand=mix(vec3(.72,.84,.69),vec3(1.27,1.33,1.04),lightFlesh);
-    diffuseColor.rgb*=mix(flesh,sand,uCamouflage*.92);
+    diffuseColor.rgb*=mix(flesh,sand,uCamouflage*.55);
     `).replace('#include <roughnessmap_fragment>',`
     #include <roughnessmap_fragment>
     roughnessFactor=clamp(roughnessFactor+.10*freckles-.054*lightFlesh,.67,.95);
@@ -521,7 +545,7 @@ export function chromatophores(material: TT.MeshStandardMaterial,camouflage:{val
     vec3 px=cross(skinDy,normal),py=cross(normal,skinDx);
     float det=dot(skinDx,px);
     float pores=smoothstep(.60,.94,pigmentField(skinUV*125.));
-    float relief=(freckles*.30+cloud*.24+pores*.32+grain*.14)*.00073;
+    float relief=(freckles*.30+cloud*.24+pores*.32+grain*.14)*.00148;
     normal=normalize(abs(det)*normal-sign(det)*(dFdx(relief)*px+dFdy(relief)*py));
     `);
   };
