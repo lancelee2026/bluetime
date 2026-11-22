@@ -1,6 +1,7 @@
 import './style.css';
 import { CatchLog } from './catch-log';
 import { installDiveControls } from './dive-controls';
+import { installDiveEntry } from './dive-entry';
 import { DiveSound } from './dive-sound';
 import { CanyonRenderer, type View } from './engine';
 import { installHostLayout } from './host-layout';
@@ -11,6 +12,8 @@ import { surfaceHeight } from './surface-view';
 
 installHostLayout();
 
+const stage = document.querySelector<HTMLElement>('#dive-stage')!;
+const atEntry = () => stage.classList.contains('at-entry');
 const canvas = document.querySelector<HTMLCanvasElement>('canvas')!;
 const status = document.querySelector<HTMLElement>('#status')!;
 const soundButton = document.querySelector<HTMLButtonElement>('#sound')!;
@@ -119,7 +122,7 @@ function loop(now:number) {
 
   renderer.aim(view);
   const approach=guided?0:forward||lateral||vertical?Math.max(travelled,Math.abs(thrust)*speed):travelled*.52;
-  shore.update(t,dt,travelled,approach,turning);
+  if(!atEntry())shore.update(t,dt,travelled,approach,turning);
   renderer.render(view,t,waveOffset<-.52,true);
   if(t>4&&raw<.5) {
     slow=raw>.075?slow+raw:Math.max(0,slow-.14);
@@ -166,7 +169,7 @@ function loop(now:number) {
 }
 
 canvas.addEventListener('pointerdown',event=>{
-  if(!ready||pointer!==null)return;
+  if(!ready||atEntry()||pointer!==null)return;
   useSound();wake();
   guideUntil=-1;
   pointer=event.pointerId;
@@ -198,6 +201,7 @@ addEventListener('keydown',event=>{
   const key=event.key.toLowerCase();
   if(event.key==='Escape'){
     if(location.hash==='#credits'){location.hash='game';return;}
+    if(atEntry())return;
     paused=!paused;
     sound.setActive(!paused&&!document.hidden);
     status.textContent=paused?'暂停':'';
@@ -205,6 +209,7 @@ addEventListener('keydown',event=>{
     return;
   }
   if(!['w','a','s','d','q','e','shift','arrowup','arrowdown','arrowleft','arrowright'].includes(key))return;
+  if(atEntry())return;
   event.preventDefault();wake();useSound();keys.add(key);
 });
 addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
@@ -233,6 +238,7 @@ async function init(){
     if(location.hash==='#credits')location.hash='game';
     shore=new ShoreCatch(view,renderer.shallow,log,point=>renderer.project(point),startGuide);
     ready=true;
+    installDiveEntry(()=>{useSound();wake();});
     syncSound();
     status.textContent='';
     frame=requestAnimationFrame(loop);

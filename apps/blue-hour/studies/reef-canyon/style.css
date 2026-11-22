@@ -60,3 +60,12 @@ button:disabled{opacity:.45}
 @supports(bottom:env(safe-area-inset-bottom)){#swim-pad{bottom:calc(20px + env(safe-area-inset-bottom,0px))}}
 .rotated #swim-pad{bottom:16px}
 @media(max-height:470px){#swim-pad{width:94px;height:94px}}
+.at-entry #task-strip,.at-entry #swim-guide,.at-entry #swim-pad,.at-entry #catch-cue{visibility:hidden}
+#dive-entry{position:absolute;top:0;left:0;right:0;bottom:0;z-index:2;display:flex;align-items:flex-end;justify-content:center;padding:0 var(--pad-x) 48px;background:linear-gradient(0deg,rgba(3,27,35,.77),transparent 45%);touch-action:none}
+.entry-actions{position:relative;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;margin:0;min-height:48px}
+.entry-actions button{margin:4px;min-height:44px;padding:0 19px;border-radius:24px;font-size:14px}
+#enter-water{background:#deefce;color:#153632;border:1px solid #deefce}
+#follow-author{background:rgba(5,41,51,.68);border:1px solid rgba(232,247,228,.59)}
+#follow-notice{position:absolute;top:100%;left:0;right:0;text-align:center;font-size:12px;padding-top:4px}
+@supports(bottom:env(safe-area-inset-bottom)){#dive-entry{padding-bottom:calc(48px + env(safe-area-inset-bottom,0px))}}
+@media(max-height:470px){#dive-entry{padding-bottom:30px}}
