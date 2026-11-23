@@ -516,7 +516,9 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
     lods.push(lod);this.habitatLods.add(lod);
    }
    const benthicLife=this.life.bottomForTile(tx,tz,plants,(kind,slot,point,show)=>{
-    const id=catchCodes[kind]+':'+tx+':'+tz+':'+slot;
+    // Sea cucumber habitat IDs already occupy slots 6–8.
+    const catchSlot=kind==='cucumber'?slot+20:slot;
+    const id=catchCodes[kind]+':'+tx+':'+tz+':'+catchSlot;
     releases.push(this.shallow.register(id,kind,point,show));
    });
    for(const benthic of benthicLife){

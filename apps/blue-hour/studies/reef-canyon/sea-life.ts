@@ -8,7 +8,7 @@ import { movingVolumes, rockField, sandFloor, steerAboveReef, swimmerExtent, swi
 import { tileSize, type HabitatPlant } from './open-water';
 
 type BottomAnimal='scallop'|'cucumber';
-type ShellCatch='star'|'conch';
+type BenthicCatch='star'|'conch'|'cucumber';
 type FloorLife=BottomAnimal|'star'|'conch';
 type Model={material:TT.MeshStandardMaterial;geometry:TT.BufferGeometry};
 const kinds: FloorLife[] = ['star', 'conch', 'scallop', 'cucumber'];
@@ -140,7 +140,7 @@ export class SeaLife {
   }
 
   bottomForTile(tx: number,tz: number, plants: HabitatPlant[],
-    registerShell:(kind:ShellCatch,slot:number,point:[number,number,number],show:(visible:boolean)=>void)=>void) {
+    registerCatch:(kind:BenthicCatch,slot:number,point:[number,number,number],show:(visible:boolean)=>void)=>void) {
     const objects=routeFinds.filter(([,x,z])=>Math.floor(x/tileSize)===tx&&Math.floor(z/tileSize)===tz);
     const meadows=plants.filter(plant=>plant.kind==='seagrass');
     // Each habitat has a pair of grass patches. Place one animal beside the pair.
@@ -153,9 +153,9 @@ export class SeaLife {
       objects.push([kinds[(index+Math.abs(tx+tz)*3)%kinds.length],x,z,.58+hash(tx-11,tz+j*7)*.44,turn]);
     }
     const parts:TT.BufferGeometry[]=[];
-    type Shell = {matrix:TT.Matrix4;center:[number,number,number];slot:number};
-    const shells:Record<ShellCatch,Shell[]>={star:[],conch:[]};
-    const conchCenter=this.conch.geometry.boundingBox!.getCenter(new T.Vector3());
+    type Specimen = {matrix:TT.Matrix4;center:[number,number,number];slot:number};
+    const specimens:Record<BenthicCatch,Specimen[]>={star:[],conch:[],cucumber:[]};
+    const center=new T.Vector3();
     for(const [slot,[kind,x,z,scale,turn]] of objects.entries()){
       const shoreDistance=Math.hypot(x-shallowSite.x,z-shallowSite.z);
       if(shoreDistance<6.3||(kind==='scallop'&&shoreDistance<16))continue;
@@ -170,18 +170,21 @@ export class SeaLife {
           .multiply(this.rotation.setFromAxisAngle(this.up,turn));
       }
       this.pose.updateMatrix();
-      if(kind==='conch'||kind==='star'){
+      if(kind==='scallop'){
+        parts.push(this.bottom.scallop.clone().applyMatrix4(this.pose.matrix));
+      }else{
         const matrix=this.pose.matrix.clone();
-        const center:[number,number,number]=kind==='conch'
-          ?conchCenter.clone().applyMatrix4(matrix).toArray():[x,y+.05,z];
-        shells[kind].push({matrix,center,slot});
-      }else parts.push(this.bottom[kind].clone().applyMatrix4(this.pose.matrix));
+        const geometry=kind==='cucumber'?this.bottom.cucumber:this[kind].geometry;
+        const point:[number,number,number]=kind==='star'
+          ?[x,y+.05,z]:geometry.boundingBox!.getCenter(center).applyMatrix4(matrix).toArray();
+        specimens[kind].push({matrix,center:point,slot});
+      }
     }
     const result:TT.Mesh[]=[];
-    for(const kind of ['star','conch'] as const){
-      const items=shells[kind];
+    for(const kind of ['star','conch','cucumber'] as const){
+      const items=specimens[kind];
       if(!items.length)continue;
-      const model=this[kind];
+      const model=kind==='cucumber'?{geometry:this.bottom.cucumber,material:this.bottomMaterial}:this[kind];
       const mesh=new T.InstancedMesh(model.geometry,model.material,items.length);
       const hidden=new T.Matrix4().makeScale(0,0,0);
       mesh.name='seabed-'+kind;
@@ -190,7 +193,7 @@ export class SeaLife {
       mesh.computeBoundingBox();
       mesh.computeBoundingSphere();
       items.forEach(({matrix,center,slot},index)=>{
-        registerShell(kind,slot,center,visible=>{
+        registerCatch(kind,slot,center,visible=>{
           mesh.setMatrixAt(index,visible?matrix:hidden);
           mesh.instanceMatrix.needsUpdate=true;
         });

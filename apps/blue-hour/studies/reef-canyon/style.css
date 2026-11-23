@@ -99,5 +99,4 @@ button:disabled{opacity:.45}
 #swim-pad[data-sprint-state=cooldown]:before{background:conic-gradient(#f2cb95bf var(--stamina,0%),#bddbc138 0);opacity:.88}
 #swim-pad[data-sprint-state=recenter]:before{opacity:.86}
 #skill-panel:not([hidden])~#swim-pad{pointer-events:none;opacity:.32}
-#swim-pad small{position:absolute;left:50%;bottom:100%;transform:translate(-50%,-6px);color:#e9f5df;text-shadow:0 1px 4px #083746;white-space:nowrap;font-size:11px;pointer-events:none}
 .at-entry #dive-rank,.at-entry #catch-bag,.at-entry #secondary-locks,.at-entry #skill-panel{visibility:hidden}

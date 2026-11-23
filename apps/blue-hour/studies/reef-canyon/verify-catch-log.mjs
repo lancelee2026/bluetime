@@ -103,7 +103,7 @@ await corrupt.finishDive(['c1','s1','s2']).saved;
 assert.equal(storage.get(keys[0]),'{incomplete','unreadable history is preserved');
 console.log('PASS existing task rules, duplicate protection, independent progress, score and bonus effects, restore, corrupted save');
 
-const {levelAt,thresholds,Sprint,requiredLevel}=await import(await moduleUrl('./progression.ts'));
+const {levelAt,thresholds,Sprint,requiredLevel,rankCap}=await import(await moduleUrl('./progression.ts'));
 for(const [level,score] of [[1,0],[4,165],[5,250],[10,900],[11,1070],[21,3210],[31,6205],[40,9715]]){
   assert.equal(thresholds[level-1],score);
   assert.equal(levelAt(score),level);
@@ -230,3 +230,18 @@ await reopenedConch.load();
 assert.equal(reopenedConch.taskCounts('conch').conch,5);
 assert.equal(reopenedConch.score,225);
 assert.equal(reopenedConch.bagSize,0);
+
+assert.deepEqual([1,7,8,13,14,21,22,40].map(rankCap),[1,1,2,2,3,3,4,4]);
+const capped=JSON.parse(storage.get(keys[0]));
+capped.score=250;
+capped.ranks={speed:1,endurance:0,precision:0,familiarity:0};
+storage.set(keys[0],JSON.stringify(capped));
+const earlySkills=new CatchLog();
+await earlySkills.load();
+assert.equal(earlySkills.availablePoints,1);
+earlySkills.spend('speed');
+assert.equal(earlySkills.ranks.speed,1);
+assert.equal(earlySkills.availablePoints,1);
+earlySkills.spend('endurance');
+assert.equal(earlySkills.ranks.endurance,1);
+assert.equal(earlySkills.availablePoints,0);

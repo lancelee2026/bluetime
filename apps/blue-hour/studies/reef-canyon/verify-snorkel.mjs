@@ -129,7 +129,7 @@ try{
     const timeExhausted=Number(await page.locator('body').getAttribute('data-simulation-time'));
     assert(timeExhausted-timeStarted>6.4&&timeExhausted-timeStarted<7.1);
     await waitSprint('recenter');
-    await pad.getByText('松杆再推').waitFor();
+    assert.equal(await pad.innerText(),'','controller feedback uses the ring without a label');
     await touchAt('touchMove',cx,cy);
     await touchAt('touchMove',edge,cy);
     await waitSprint('sprint');

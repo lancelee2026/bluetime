@@ -23,7 +23,6 @@ const sound = new DiveSound();
 const log = new CatchLog();
 const sprint=new Sprint();
 const pad=document.querySelector<HTMLElement>('#swim-pad')!;
-const sprintHint=pad.querySelector('small')!;
 let staminaTick=-1;
 let sprintState=sprint.state;
 const keys = new Set<string>();
@@ -127,7 +126,6 @@ function loop(now:number) {
   if(nextSprintState!==sprintState){
     sprintState=nextSprintState;
     pad.dataset.sprintState=sprintState;
-    sprintHint.hidden=sprintState!=='recenter';
   }
   document.body.dataset.sprint=String(sprint.active);
   const speed=(view.pos[1]>=surface?1.42:2.13)*(1+.04*log.ranks.speed)*(1+sprint.boost*(3.05/2.13-1));
