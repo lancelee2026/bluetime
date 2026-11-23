@@ -14,7 +14,7 @@ function walkable(x:number,z:number) {
 }
 
 // A small walkable grid is built only when a retreat is triggered.
-function escapePath(origin:TT.Vector3,eye:Point) {
+function escapePath(origin:TT.Vector3,eye:Point,home:TT.Vector3) {
   const cells:Array<{x:number;z:number;steps:number;parent:number}>=[{x:0,z:0,steps:0,parent:-1}];
   const visited=new Set([0]);
   const step=.64;
@@ -24,7 +24,7 @@ function escapePath(origin:TT.Vector3,eye:Point) {
     if(p.steps>=15)continue;
     for(const [dx,dz] of neighbors){
       const x=p.x+dx,z=p.z+dz, key=x+z*32;
-      if(visited.has(key)||Math.hypot(origin.x+x*step-habitat.x,origin.z+z*step-habitat.z)>9)continue;
+      if(visited.has(key)||Math.hypot(origin.x+x*step-home.x,origin.z+z*step-home.z)>9)continue;
       if(!walkable(origin.x+x*step,origin.z+z*step)) {visited.add(key);continue;}
       if(!walkable(origin.x+(x-dx*.5)*step,origin.z+(z-dz*.5)*step))continue;
       visited.add(key);
@@ -153,6 +153,7 @@ export class ReefOctopus {
   private readonly rotation=new T.Quaternion();
   private readonly reach=new Float32Array(armCount).fill(1);
   private readonly pads=Array.from({length:armCount},()=>({site:new T.Vector3(),planted:false}));
+  private readonly home=habitat.clone();
   private route:Point[]=[];
   private trail:Point[]=[];
   private waypoint=0;
@@ -421,8 +422,21 @@ export class ReefOctopus {
     this.cups.instanceMatrix.needsUpdate=true;
   }
 
+  setHome(site?:{x:number;z:number;turn:number}){
+    this.home.set(site?.x??habitat.x,0,site?.z??habitat.z);
+    this.home.y=floorAt(this.home.x,this.home.z)+.007;
+    this.group.position.copy(this.home);
+    this.group.rotation.y=site?.turn??.38;
+    this.route=[];this.trail=[];this.waypoint=0;
+    this.state='resting';this.last=-Infinity;
+    this.glide=this.compress=this.jet=this.turnRate=this.turnFlex=0;
+    this.camouflage.value=.25;
+    this.reach.fill(1);
+    for(const pad of this.pads)pad.planted=false;
+  }
+
   private hide(time:number,eye:Point) {
-    this.route=escapePath(this.group.position,eye);
+    this.route=escapePath(this.group.position,eye,this.home);
     this.waypoint=0;
     this.state=this.route.length?'retreating':'sheltered';
     this.hiddenSince=time;

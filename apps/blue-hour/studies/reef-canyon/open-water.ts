@@ -21,6 +21,32 @@ function field(x: number, z: number) {
 }
 
 export const shallowSite = { x: 0.8, z: 38, waterline: 9 } as const;
+export type Oasis = {tx:number;tz:number;x:number;z:number;turn:number;ring:boolean;dolphins:boolean};
+export function authoredWaters(x:number,z:number){
+  return Math.abs(x)<47&&z>-126&&z<63;
+}
+
+export function oasisForTile(tx:number,tz:number):Oasis|undefined {
+  if((tx+tz)%2===0)return;
+  const x=tx*tileSize+13+6*hash(tx+801,tz-495);
+  const z=tz*tileSize+13+6*hash(tx-907,tz+331);
+  if(authoredWaters(x,z))return;
+  return {tx,tz,x,z,turn:hash(tx+507,tz+683)*Math.PI*2,
+    ring:hash(tx-231,tz+808)<.55,dolphins:hash(tx+316,tz-937)<.58};
+}
+
+export function nearestOasis(x:number,z:number,accept:(site:Oasis)=>boolean){
+  const tx=Math.floor(x/tileSize),tz=Math.floor(z/tileSize);
+  let nearest:Oasis|undefined,distance=Infinity;
+  for(let dz=-2;dz<=2;dz++)for(let dx=-2;dx<=2;dx++){
+    const site=oasisForTile(tx+dx,tz+dz);
+    if(!site||!accept(site))continue;
+    const d=(site.x-x)**2+(site.z-z)**2;
+    if(d<distance){nearest=site;distance=d;}
+  }
+  return nearest;
+}
+
 export function shoreEntry(): {pos:[number,number,number];yaw:number;pitch:number} {
   return {pos:[shallowSite.x-.12,shallowSite.waterline-.47,shallowSite.z+3.3],yaw:0,pitch:-.18};
 }
@@ -104,6 +130,7 @@ export class OceanTiles {
 
   update(worldX: number, worldZ: number) {
     const x = Math.floor(worldX / tileSize), z = Math.floor(worldZ / tileSize);
+    let budget=2;
     if (x !== this.lastX || z !== this.lastZ) {
       for (const [id, sector] of this.tiles) {
         if (Math.max(Math.abs(sector.x - x), Math.abs(sector.z - z)) <= 3) continue;
@@ -123,10 +150,9 @@ export class OceanTiles {
       this.lastZ = z;
       // Prepare the visible surroundings on entry/return. At ordinary speed the camera
       // reaches a tile long after it was queued three tiles ahead of the local boundary.
-      this.fill(first || this.pending.length > 30 ? 49 : 2);
-      return;
+      if(first||this.pending.length>30)budget=49;
     }
-    this.fill(2);
+    this.fill(budget);
     for(const sector of this.tiles.values()){
       const dx=Math.max(sector.x*tileSize-worldX,0,worldX-(sector.x+1)*tileSize);
       const dz=Math.max(sector.z*tileSize-worldZ,0,worldZ-(sector.z+1)*tileSize);
@@ -206,5 +232,14 @@ export function sectorPlants(tx: number, tz: number): HabitatPlant[] {
     if(Math.floor(x/tileSize)===tx&&Math.floor(z/tileSize)===tz)
       plants.push({x,z,kind,scale,turn:i*1.74,variety:i%3});
   });
+  const oasis=oasisForTile(tx,tz);
+  if(oasis){
+    for(let i=0;i<5;i++){
+      const yaw=oasis.turn+i*Math.PI*2/5+.3;
+      const radius=9+.85*hash(tx*11+i,tz+453);
+      plants.push({x:oasis.x+radius*Math.cos(yaw),z:oasis.z+radius*Math.sin(yaw),
+        kind:i%2===0?'kelp':'branching',scale:i%2===0?1.2:.88,turn:yaw,variety:i%3});
+    }
+  }
   return plants;
 }

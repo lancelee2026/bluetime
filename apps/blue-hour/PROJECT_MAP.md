@@ -1,4 +1,9 @@
-# 蓝时 · Blue Hour
+# 海下拾光
+
+当前小红书交付入口为 [studies/reef-canyon](studies/reef-canyon/)，构建使用 `node apps/blue-hour/studies/reef-canyon/package-preview.mjs`（从仓库根目录运行）。近期版本、送审回执、技术细节和验收范围见 [产品与技术快照](architecture.md)。
+
+## 早期摄影版与美术重构记录
+
 独立源码目录：本目录。授权：用户于2026-11-19批准潜水方向开发，并要求独立文件夹。
 用户补充的美术硬标准：禁止简陋几何生物与条纹伪光线；已改用精细贴图网格，见 docs/ART_ASSETS.md。
 当前范围与验收：../../plans/queue/blue-hour.PLAN.md。

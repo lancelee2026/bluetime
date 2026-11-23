@@ -50,8 +50,8 @@ import {auditedModels} from './audited-models';
 import {decodeAuditedGeometry} from './audit-mesh';
 import {turtleArt} from './assets';
 import {turtleCycle} from './turtle-swim';
-import {blocksCaptureView,floorAt,rockField,rockSpecs} from './landscape';
-import {sectorPlants,shallowSite} from './open-water';
+import {blocksCaptureView,collide as reefCollide,floorAt,rockField,rockSpecs} from './landscape';
+import {oasisForTile,sectorPlants,shallowSite,shoreEntry} from './open-water';
 import {firstEelBed} from './reef-discoveries';
 import {jellySites} from './moon-jellies';
 import {surfaceHeight as waveAt} from './surface-view';
@@ -989,6 +989,61 @@ let turnTrial:{origin:any;eye:any;heading:number;start:number;path:any}|undefine
   }finally{reef.forEach((mesh:any,i:number)=>mesh.material.side=sides[i]);}
   return {position:[x,z],count,nearReef,penetrations,centerInside,firstInside};
 };
+(window as any).__inspectOasis=(tx:number,tz:number)=>{
+  paused=true;
+  const site=oasisForTile(tx,tz)!;
+  const {x,z,turn,ring}=site,c=Math.cos(turn),sn=Math.sin(turn);
+  const point=(u:number,v:number,height:number):[number,number,number]=>{
+    const wx=x+c*u-sn*v,wz=z+sn*u+c*v;
+    return [wx,floorAt(wx,wz)+height,wz];
+  };
+  const overview=point(ring?-14:0,ring?0:14,6.5);
+  const target=point(0,0,1.2);
+  view.pos=overview;
+  view.yaw=Math.atan2(x-overview[0],overview[2]-z);
+  view.pitch=Math.atan2(target[1]-overview[1],Math.hypot(x-overview[0],z-overview[2]));
+  const start=performance.now();
+  renderer.advance(18,view);
+  const loading=performance.now()-start;
+  renderer.render(view,18,false);
+  const rr=renderer as any;
+  const reef=rr.underwaterScene.children.flatMap((tile:any)=>tile.children).find((m:any)=>
+    m.name==='oasis-reef'&&m.geometry.boundingBox.containsPoint(new T.Vector3(x,floorAt(x,z),z)));
+  const wall=ring?point(-4.3,-4,.8):point(-4.8,-.9,.8);
+  const visibleBefore=reef.visible;
+  let passage=0;
+  for(let i=0;i<=18;i++){
+    const dist=i*.43;
+    const open=ring?point(-dist,0,1.35):point(0,dist,1.35);
+    passage=Math.max(passage,meshClearance(open,.95));
+  }
+  const stone=rockField(...wall);
+  const wallBlocks=blocksCaptureView(target,wall);
+  const bump:[number,number,number]=[...wall];
+  reefCollide(bump,wall,9);
+  const bumpDistance=Math.hypot(...bump.map((value,i)=>value-wall[i]));
+  const turtle=rr.turtle,dolphins=rr.life.dolphin,octopus=renderer.octopus;
+  const turtleNear=Math.hypot(turtle.position.x-x,turtle.position.z-z);
+  const podNear=Math.min(...dolphins.map((d:any)=>Math.hypot(d.position.x-x,d.position.z-z)));
+  const clearSwimmers=[turtle,...dolphins].every((swimmer:any)=>
+    rockField(swimmer.position.x,swimmer.position.y,swimmer.position.z)>=0);
+  const octopusNear=Math.hypot(octopus.group.position.x-x,octopus.group.position.z-z);
+  const close=point(ring?-2.9:0,ring?0:2.9,1.05);
+  for(let i=1;i<=190;i++)octopus.update(18+i*.055,close,1);
+  const den=octopus.group.position;
+  const sheltered=octopus.state==='sheltered'&&blocksCaptureView(close,[den.x,den.y+.42,den.z]);
+  const hideDistance=Math.hypot(den.x-x,den.z-z);
+  let disposed=false;
+  reef.geometry.addEventListener('dispose',()=>{disposed=true;});
+  renderer.advance(35,shoreEntry());
+  const released=disposed&&rockField(...wall)>.1;
+  renderer.advance(37,view);
+  const restored=Math.abs(rockField(...wall)-stone)<.00001;
+  const report={ring,stone,visibleBefore,passage,wallBlocks,bumpDistance,turtleNear,podNear,octopusNear,
+    clearSwimmers,sheltered,hideDistance,released,restored,loading,tiles:renderer.loadedTiles,triangles:renderer.triangles};
+  renderer.render(view,37,false);
+  return report;
+};
 (window as any).__startEelApproach=()=>{
   const rr=renderer as any;
   const [x,home]=firstEelBed,z=home+3.95;
@@ -1036,7 +1091,25 @@ try{
   });
   await page.goto(origin.href);
   await page.waitForFunction(()=>document.body.dataset.ready==='true');
-  if(args.includes('--harvest')){
+  if(args.includes('--oases')){
+    const reports=[];
+    for(const [tx,tz] of [[6,-5],[-6,-3],[7,8],[-9,2]]){
+      const result=await page.evaluate(([tx,tz])=>window.__inspectOasis(tx,tz),[tx,tz]);
+      await page.screenshot({path:resolve(evidence,'reef-'+tx+'-'+tz+'.png')});
+      reports.push(result);
+    }
+    await writeFile(resolve(evidence,'checks.json'),JSON.stringify(reports,null,2));
+    assert(reports.some(report=>report.ring)&&reports.some(report=>!report.ring),JSON.stringify(reports));
+    for(const report of reports){
+      assert(report.visibleBefore&&report.stone<-.10&&report.wallBlocks&&report.bumpDistance>.15,JSON.stringify(report));
+      assert(report.passage<.04&&report.released&&report.restored,JSON.stringify(report));
+      assert(report.turtleNear<12&&report.podNear<64&&report.octopusNear<1&&report.clearSwimmers,JSON.stringify(report));
+      assert(report.sheltered&&report.hideDistance>1.1,JSON.stringify(report));
+      assert.equal(report.tiles,49);
+    }
+    assert.deepEqual(errors,[]);
+    console.log(JSON.stringify(reports,null,2));
+  }else if(args.includes('--harvest')){
     await page.setViewportSize({width:393,height:852});
     const position=()=>page.evaluate(()=>document.body.dataset.position.split(',').map(Number));
     async function pushPad(dx,dy){

@@ -7,7 +7,7 @@ import {ShallowLife} from './shallow-life';
 import * as T from 'three';import type * as TT from '../../node_modules/@types/three/index';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {coldSmokeTextures} from './cold-smoke-materials';
-import {terrain,centerAt,sandFloor,rockField,movingVolumes,decorVolumes,steerAboveReef,swimmerExtent,swimmerBelowSurface} from './landscape';
+import {terrain,makeOasisReef,centerAt,sandFloor,rockField,movingVolumes,decorVolumes,steerAboveReef,swimmerExtent,swimmerBelowSurface} from './landscape';
 import {kelpGeometry,meadowGeometry} from './ecology';
 import {SeaLife, reefFishStroke, shoalStroke} from './sea-life';
 import {cucumberPose} from './cucumber-pose';
@@ -19,7 +19,7 @@ import {DiverBubbles,surfaceBubbles} from './surface-bubbles';
 import {MoonJellies} from './moon-jellies';
 import {anemoneMotion,ReefAnemones} from './anemones';
 import {hullBarnacles,placeWreck} from './wreck';
-import {bedTile, OceanTiles, sectorPlants, shallowSite, shoreEntry, type HabitatKind} from './open-water';
+import {bedTile, nearestOasis, OceanTiles, sectorPlants, shallowSite, shoreEntry, type HabitatKind, type Oasis} from './open-water';
 import {turtleArt,fishArt} from './assets';
 import {rigTurtleFlippers,turtleCycle,turtleRouteTime} from './turtle-swim';
 import { atmosphere, surfaceHeight, surfaceWaves } from './surface-view';
@@ -76,6 +76,8 @@ export class CanyonRenderer{
  private readonly timber={value:null as TT.Texture|null};
  private readonly timberRelief={value:null as TT.Texture|null};
  private readonly turtleRadius:number;
+ private turtleOasis?:Oasis;
+ private octopusOasis?:Oasis;
  private readonly strokeTurtle:ReturnType<typeof rigTurtleFlippers>;
  private readonly clownRadius:number;
  private bubbles:ReturnType<typeof surfaceBubbles>;
@@ -122,7 +124,7 @@ export class CanyonRenderer{
   turtleGeometry.boundingSphere!.radius+=.18;
   this.turtleRadius=swimmerExtent(turtleGeometry,0);
   const half=turtleGeometry.boundingBox!.getSize(new T.Vector3()).multiplyScalar(.5).add(new T.Vector3(.20,.46,.25));
-  movingVolumes.push({center:this.turtle.position,half,rotation:this.turtle.quaternion});
+  movingVolumes.push({center:this.turtle.position,half,rotation:this.turtle.quaternion,object:this.turtle});
   const fm=this.material(0xffffff,.52),fg=this.packed(fishArt);this.clownRadius=swimmerExtent(fg,.23*Math.max(0,-fg.boundingBox!.min.x)**1.3);for(let i=0;i<9;i++){const mesh=new T.Mesh(fg,fm);mesh.scale.setScalar(.43+(i%3)*.10);mesh.receiveShadow=mesh.castShadow=true;mesh.userData.phase=i*1.73;this.fish.push(mesh);this.underwaterScene.add(mesh);const bounds=fg.boundingBox||new T.Box3().setFromBufferAttribute(fg.attributes.position as TT.BufferAttribute),half=bounds.getSize(new T.Vector3()).multiplyScalar(mesh.scale.x*.5).addScalar(.08);movingVolumes.push({center:mesh.position,half,rotation:mesh.quaternion,object:mesh});}this.animateMaterial(fm,fishDeform,null,'fish');for(const fish of this.fish)fish.customDepthMaterial=this.depthMaterial(fishDeform,false);
   const dolphinMat=this.material(0xffffff,.53),conchMat=this.material(0xffffff,.72);
   const starMat=this.material(0xfff7f0,.80),bottomMat=this.material(0xf0e9df,.83),tangMat=this.material(0xffffff,.48);
@@ -449,6 +451,12 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
    floor.receiveShadow=true;group.add(floor);
    const owned:TT.BufferGeometry[]=[floor.geometry],instances:TT.InstancedMesh[]=[];
    const obstacles:typeof decorVolumes=[],lods:HabitatLod[]=[],releases:(()=>void)[]=[];
+   const reef=makeOasisReef(tx,tz,this.cliff);
+   if(reef){
+    group.add(reef.mesh);
+    this.floorCasters.add(reef.mesh);
+    releases.push(()=>{this.floorCasters.delete(reef.mesh);reef.release();});
+   }
    const groups=new Map<HabitatKind,{matrix:TT.Matrix4;scale:number;variety:number;slot:number;obstacle?:typeof decorVolumes[number]}[]>();
    const plants=sectorPlants(tx,tz);
    for(const [slot,{kind,x,z,scale:plantScale,turn,variety}] of plants.entries()){
@@ -699,21 +707,42 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
   this.gpu.compile(this.scene,this.camera);
  }
  advance(t:number,v:View){
+  const [eyeX,,eyeZ]=v.pos;
+  this.ocean.update(eyeX,eyeZ);
   this.shallow.beginFish();
-  this.life.update(t,v.pos[0],v.pos[2],v.yaw,this.quality,this.shallow);
-  this.ocean.update(v.pos[0],v.pos[2]);this.discoveries.update(t,v.pos,this.quality,this.shallow);
+  this.life.update(t,eyeX,eyeZ,v.yaw,this.quality,this.shallow);
+  this.discoveries.update(t,v.pos,this.quality,this.shallow);
   this.jellies.update(t,v.pos[0],v.pos[1],v.pos[2],this.quality,this.shallow);
   this.anemones.update(v.pos,this.quality);
+  const octopusSite=this.octopusOasis;
+  const octopusPosition=this.octopus.group.position;
+  const awayFromOctopus=Math.hypot(octopusPosition.x-eyeX,octopusPosition.z-eyeZ)>20;
+  if(awayFromOctopus&&(!octopusSite||Math.hypot(octopusSite.x-eyeX,octopusSite.z-eyeZ)>29)){
+   const next=nearestOasis(eyeX,eyeZ,site=>Math.hypot(site.x-eyeX,site.z-eyeZ)<29);
+   if(next?.x!==octopusSite?.x||next?.z!==octopusSite?.z){
+    this.octopusOasis=next;
+    this.octopus.setHome(next);
+   }
+  }
   this.octopus.update(t,v.pos,this.quality);
   this.time.value=t;this.eye.value.set(...v.pos);
-  const cycle=turtleCycle(t),routeTime=turtleRouteTime(t,cycle);
-  const x=Math.sin(routeTime*.075)*2,z=-8+Math.sin(routeTime*.052)*7;
-  const dx=.15*Math.cos(routeTime*.075),dz=.364*Math.cos(routeTime*.052);
+  const current=this.turtleOasis;
+  const fromTurtle=current?Math.hypot(current.x-eyeX,current.z-eyeZ):Math.hypot(eyeX,eyeZ+8);
+  if(fromTurtle>47){
+   this.turtleOasis=nearestOasis(eyeX,eyeZ,site=>Math.hypot(site.x-eyeX,site.z-eyeZ)<47);
+  }
+  const turtleSite=this.turtleOasis;
+  const cycle=turtleCycle(t),routeTime=turtleRouteTime(t,cycle)+(turtleSite?.turn??0)*5;
+  const span=turtleSite?4.8:2;
+  const x=(turtleSite?.x??0)+Math.sin(routeTime*.075)*span;
+  const z=(turtleSite?.z??-8)+Math.sin(routeTime*.052)*7;
+  const dx=span*.075*Math.cos(routeTime*.075),dz=.364*Math.cos(routeTime*.052);
   this.turtle.position.set(x,sandFloor(x,z)+4.1+.13*Math.sin(t*.3)+.06*Math.cos(cycle*Math.PI*2),z);
   const turtleYaw=Math.atan2(-dz,dx);
   const turtleClimb=steerAboveReef(this.turtle.position,turtleYaw,this.turtleRadius);
   this.turtle.rotation.set(.035*Math.sin(cycle*Math.PI*2),turtleYaw,turtleClimb);
-  this.turtle.visible=swimmerBelowSurface(this.turtle.position.y,this.turtleRadius);
+  this.turtle.visible=swimmerBelowSurface(this.turtle.position.y,this.turtleRadius)
+    &&this.turtle.position.distanceToSquared(this.eye.value)<38*38;
   if(this.turtle.visible&&this.turtle.position.distanceToSquared(this.eye.value)<43*43)this.strokeTurtle(cycle);
   for(let i=0;i<this.fish.length;i++){
    const f=this.fish[i],phase=i*1.73,tt=t*.17+phase;

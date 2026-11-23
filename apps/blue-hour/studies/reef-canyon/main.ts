@@ -272,6 +272,7 @@ async function init(){
       view.pos=[...saved.pos];
       view.yaw=saved.yaw;
       view.pitch=saved.pitch;
+      renderer.advance(0,view);
       collide(view.pos,view.pos,surface+.22);
     }
     renderer.shallow.bindDepletion(log.depleted,(id,seconds)=>log.deplete(id,seconds));

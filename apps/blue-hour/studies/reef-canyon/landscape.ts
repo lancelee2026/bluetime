@@ -1,8 +1,8 @@
 import * as T from 'three';
-import {bedHeight, bedVertex, floorStep, shallowSite} from './open-water';
+import {bedHeight, bedVertex, floorStep, shallowSite, tileSize, oasisForTile} from './open-water';
 import {profileSize,reefProfiles} from './reef-profiles';
 import {Octree} from 'three/examples/jsm/math/Octree.js';
-import {mergeVertices} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import {mergeGeometries, mergeVertices} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type * as TT from '../../node_modules/@types/three/index';
 export const centerAt=(z:number)=>Math.sin(z*.055)*2.5;
 export function noise(x:number,y:number,z=0){return (Math.sin(x*1.31+Math.sin(z*.83))*Math.cos(y*1.17+z*.47)+.5*Math.sin(x*2.31-y*.71+z*1.23))/1.5;}
@@ -19,22 +19,24 @@ export interface Solid {
  yaw:number;
  phase:number;
  profile:Uint8Array;
+ span:number; minimum:number;
  gradeX:number;
  gradeZ:number;
 }
 const profiles=reefProfiles.map(encoded=>Uint8Array.from(atob(encoded),char=>char.charCodeAt(0)));
-const rocks:Solid[]=rockSpecs.map(([x,z,width,height,depth,yaw],i)=>{
+function rockSolid(x:number,z:number,width:number,height:number,depth:number,yaw:number,i:number):Solid {
  const grade=(high:number,low:number,span:number)=>T.MathUtils.clamp((high-low)/span,-.28,.28);
  return {
   center:new T.Vector3(x,floorAt(x,z)+height*.27,z),
   scale:new T.Vector3(width,height,depth),
-  yaw,
+  yaw,span:Math.max(width,depth),minimum:Math.min(width,height,depth),
   phase:i*1.37,
   profile:profiles[(i+(i>>1))%profiles.length],
   gradeX:grade(floorAt(x+width*.58,z),floorAt(x-width*.58,z),width*1.16),
   gradeZ:grade(floorAt(x,z+depth*.58),floorAt(x,z-depth*.58),depth*1.16),
  };
-});
+}
+const rocks=rockSpecs.map(([x,z,width,height,depth,yaw],i)=>rockSolid(x,z,width,height,depth,yaw,i));
 const point=new T.Vector3(),closest=new T.Vector3(),axis=new T.Vector3(),gradient=new T.Vector3();
 function radius(n:TT.Vector3,rock:Solid){
  const [width,height]=profileSize;
@@ -49,21 +51,106 @@ function radius(n:TT.Vector3,rock:Solid){
  return .96+(surface-.90)*.76+erosion*.018;
 }
 function local(p:TT.Vector3,s:Solid,target:TT.Vector3){target.subVectors(p,s.center);const x=target.x,z=target.z,c=Math.cos(s.yaw),si=Math.sin(s.yaw);target.x=(c*x-si*z)/s.scale.x;target.y=(target.y-x*s.gradeX-z*s.gradeZ)/s.scale.y;target.z=(si*x+c*z)/s.scale.z;return target;}
-export function rockField(x:number,y:number,z:number){point.set(x,y,z);let d=1000;for(const s of rocks){local(point,s,axis);const length=axis.length();axis.multiplyScalar(1/Math.max(length,1e-8));d=Math.min(d,(length-radius(axis,s))*Math.min(s.scale.x,s.scale.y,s.scale.z));}return d;}
+function rockDistance(s:Solid,distance:number){
+ const lower=(Math.hypot(point.x-s.center.x,point.z-s.center.z)/s.span-1.26)*s.minimum;
+ if(lower>=distance)return distance;
+ local(point,s,axis);
+ const length=axis.length();
+ axis.multiplyScalar(1/Math.max(length,1e-8));
+ return (length-radius(axis,s))*s.minimum;
+}
+type ReefTile={solids:Solid[];mesh:TT.Mesh;tree?:Octree;bounds:TT.Box3[]};
+const reefTiles=new Map<string,ReefTile>();
+const collisionTree=(tile:ReefTile)=>tile.tree??=new Octree().fromGraphNode(tile.mesh);
+const reefKey=(tx:number,tz:number)=>tx+':'+tz;
+const reefTile=(x:number,z:number)=>reefTiles.get(reefKey(Math.floor(x/tileSize),Math.floor(z/tileSize)));
+export function rockField(x:number,y:number,z:number){
+ point.set(x,y,z);
+ let distance=2;
+ for(const rock of rocks)distance=Math.min(distance,rockDistance(rock,distance));
+ for(const rock of reefTile(x,z)?.solids??[])distance=Math.min(distance,rockDistance(rock,distance));
+ return distance;
+}
 const swimObstacles:TT.Box3[]=[];
 const tree=new Octree(),probe=new T.Sphere(new T.Vector3(),.95),triangles:TT.Triangle[]=[],cursor=new T.Vector3(),delta=new T.Vector3();
 export const movingVolumes:{center:TT.Vector3;half:TT.Vector3;yaw?:number;rotation?:TT.Quaternion;object?:TT.Object3D}[]=[];
 const animalUp=new T.Vector3(0,1,0),animalYaw=new T.Quaternion(),animalInverse=new T.Quaternion();
 export const decorVolumes:{center:TT.Vector3;radius:number}[]=[];
-export function terrain(wreck?:TT.Mesh){const group=new T.Group();movingVolumes.length=decorVolumes.length=0;
- for(const s of rocks){const source=new T.IcosahedronGeometry(1,19);source.deleteAttribute('normal');source.deleteAttribute('uv');const g=mergeVertices(source,1e-6),a=g.attributes.position;for(let i=0;i<a.count;i++){axis.fromBufferAttribute(a,i).normalize();axis.multiplyScalar(radius(axis,s));a.setXYZ(i,axis.x,axis.y,axis.z);}g.computeVertexNormals();const tex=[];for(let i=0;i<a.count;i++)tex.push(a.getX(i),a.getZ(i));g.setAttribute('uv',new T.Float32BufferAttribute(tex,2));const {x,y,z}=s.center;const pose=new T.Matrix4().set(1,0,0,x,s.gradeX,1,s.gradeZ,y,0,0,1,z,0,0,0,1);pose.multiply(new T.Matrix4().makeRotationY(s.yaw).scale(s.scale));g.applyMatrix4(pose);source.dispose();const mesh=new T.Mesh(g);mesh.userData.reef=true;mesh.castShadow=mesh.receiveShadow=true;group.add(mesh);}
- for(const [index,m] of group.children.entries()){const g=(m as TT.Mesh).geometry,a=g.attributes.position,ao=[];
-  if(m.userData.reef)g.setAttribute('reefSeed',new T.BufferAttribute(new Float32Array(a.count).fill((.26+index*.618034)%1),1));
-  for(let i=0;i<a.count;i++){const y=a.getY(i)-floorAt(a.getX(i),a.getZ(i));ao.push(m.userData.reef?.68+.32*T.MathUtils.smoothstep(y,0,1.1):1);}g.setAttribute('reefOcclusion',new T.Float32BufferAttribute(ao,1));g.computeBoundingBox();g.computeBoundingSphere();m.userData.bounds=g.boundingBox;}
+function rockMesh(s:Solid,index:number,detail:number){
+ const source=new T.IcosahedronGeometry(1,detail);
+ source.deleteAttribute('normal');source.deleteAttribute('uv');
+ const g=mergeVertices(source,1e-6),a=g.attributes.position;
+ const tex:number[]=[];
+ for(let i=0;i<a.count;i++){
+  axis.fromBufferAttribute(a,i).normalize().multiplyScalar(radius(axis,s));
+  a.setXYZ(i,axis.x,axis.y,axis.z);
+  tex.push(axis.x,axis.z);
+ }
+ g.computeVertexNormals();
+ g.setAttribute('uv',new T.Float32BufferAttribute(tex,2));
+ const {x,y,z}=s.center;
+ const pose=new T.Matrix4().set(1,0,0,x,s.gradeX,1,s.gradeZ,y,0,0,1,z,0,0,0,1);
+ pose.multiply(new T.Matrix4().makeRotationY(s.yaw).scale(s.scale));
+ g.applyMatrix4(pose);
+ source.dispose();
+ const ao:number[]=[];
+ for(let i=0;i<a.count;i++){
+  const y=a.getY(i)-floorAt(a.getX(i),a.getZ(i));
+  ao.push(.68+.32*T.MathUtils.smoothstep(y,0,1.1));
+ }
+ g.setAttribute('reefSeed',new T.BufferAttribute(new Float32Array(a.count).fill((.26+index*.618034)%1),1));
+ g.setAttribute('reefOcclusion',new T.Float32BufferAttribute(ao,1));
+ g.computeBoundingBox();g.computeBoundingSphere();
+ return g;
+}
+
+export function terrain(wreck?:TT.Mesh){
+ const group=new T.Group();
+ movingVolumes.length=decorVolumes.length=0;
+ reefTiles.clear();
+ rocks.forEach((s,i)=>{
+  const g=rockMesh(s,i,19),mesh=new T.Mesh(g);
+  mesh.userData.reef=true;mesh.userData.bounds=g.boundingBox;
+  mesh.castShadow=mesh.receiveShadow=true;
+  group.add(mesh);
+ });
  if(wreck){wreck.userData.bounds=wreck.geometry.boundingBox;group.add(wreck);}
  swimObstacles.length=0;
  for(const mesh of group.children)swimObstacles.push(mesh.userData.bounds);
- group.updateMatrixWorld(true);tree.clear();tree.fromGraphNode(group);return group;
+ group.updateMatrixWorld(true);tree.clear();tree.fromGraphNode(group);
+ return group;
+}
+
+const ringStones:readonly [number,number,number,number,number,number][]=[
+ [-4.3,-4.0,2.7,2.8,2.5,.4], [1.3,-6.0,3.3,2.0,2.2,-.2],
+ [5.9,-2.0,2.3,3.2,2.9,1], [4.0,4.4,2.8,1.7,2.6,.5],
+ [-2.6,5.9,2.5,2.1,2.3,-.4],
+];
+const splitStones:typeof ringStones=[
+ [-4.8,-.9,2.8,3.1,3.4,-.4], [-5.6,4.0,2.2,1.35,2.6,.6],
+ [4.8,1.2,2.65,2.7,3.75,-.5], [5.5,-4.0,2.35,1.75,2.5,.4],
+];
+
+export function makeOasisReef(tx:number,tz:number,material:TT.Material){
+ const site=oasisForTile(tx,tz);
+ if(!site)return;
+ const c=Math.cos(site.turn),s=Math.sin(site.turn);
+ const seed=(Math.imul(tx,173)^Math.imul(tz,283))>>>0;
+ const layout=site.ring?ringStones:splitStones;
+ const solids=layout.map(([x,z,w,h,depth,yaw],i)=>
+  rockSolid(site.x+x*c-z*s,site.z+x*s+z*c,w,h,depth,yaw-site.turn,seed%91+i));
+ const pieces=solids.map((rock,i)=>rockMesh(rock,seed%97+i,8));
+ const bounds=pieces.map(piece=>piece.boundingBox!);
+ const geometry=mergeGeometries(pieces)!;
+ pieces.forEach(piece=>piece.dispose());
+ geometry.computeBoundingBox();geometry.computeBoundingSphere();
+ const mesh=new T.Mesh(geometry,material);
+ mesh.castShadow=mesh.receiveShadow=true;
+ mesh.name='oasis-reef';
+ const id=reefKey(tx,tz);
+ const tile:ReefTile={solids,mesh,bounds};
+ reefTiles.set(id,tile);
+ return {mesh,release:()=>{reefTiles.delete(id);tile.tree?.clear();geometry.dispose();}};
 }
 export function swimmerExtent(geometry:TT.BufferGeometry,stroke:number) {
  const sphere=geometry.boundingSphere!;
@@ -72,17 +159,22 @@ export function swimmerExtent(geometry:TT.BufferGeometry,stroke:number) {
 
 function reefPassHeight(x:number,y:number,z:number,reach:number,halfHeight:number) {
  let height=y;
- for(const box of swimObstacles){
+ const consider=(box:TT.Box3)=>{
   const roof=box.max.y+halfHeight+.09;
-  if(roof<=y)continue;
+  if(roof<=y)return;
   const dx=Math.max(box.min.x-x,0,x-box.max.x);
   const dz=Math.max(box.min.z-z,0,z-box.max.z);
   const approach=4.5;
-  if(Math.max(dx,dz)>=reach+approach)continue;
+  if(Math.max(dx,dz)>=reach+approach)return;
   const distance=Math.hypot(dx,dz)-reach;
   const lift=1-T.MathUtils.smoothstep(distance,0,approach);
   height=Math.max(height,y+(roof-y)*lift);
- }
+ };
+ for(const box of swimObstacles)consider(box);
+ const range=reach+4.5;
+ for(let tz=Math.floor((z-range)/tileSize);tz<=Math.floor((z+range)/tileSize);tz++)
+  for(let tx=Math.floor((x-range)/tileSize);tx<=Math.floor((x+range)/tileSize);tx++)
+   for(const box of reefTiles.get(reefKey(tx,tz))?.bounds??[])consider(box);
  return height;
 }
 
@@ -130,7 +222,7 @@ function resolveBed(p: TT.Vector3, radius: number) {
   });
 }
 function staticResolve(p:TT.Vector3,r:number){p.y=Math.max(p.y,floorAt(p.x,p.z)+r+.07);resolveBed(p,r);let d=rockField(p.x,p.y,p.z);if(d<.04){const e=.005;gradient.set(rockField(p.x+e,p.y,p.z)-rockField(p.x-e,p.y,p.z),rockField(p.x,p.y+e,p.z)-rockField(p.x,p.y-e,p.z),rockField(p.x,p.y,p.z+e)-rockField(p.x,p.y,p.z-e)).normalize();p.addScaledVector(gradient,Math.max(.05,r-d));}
- probe.center.copy(p);probe.radius=r;triangles.length=0;tree.getSphereTriangles(probe,triangles);
+ probe.center.copy(p);probe.radius=r;triangles.length=0;sphereTriangles();
  // Use true closest-point distance for faces, edges AND corners. No Octree triangleSphereIntersect approximation.
  for(const tri of triangles){tri.closestPointToPoint(p,closest);const dist=closest.distanceTo(p);if(dist<r&&dist>1e-8){axis.subVectors(p,closest).multiplyScalar(1/dist);p.addScaledVector(axis,r-dist+.0005);}}
  p.y=Math.max(p.y,floorAt(p.x,p.z)+r+.07);resolveBed(p,r);
@@ -161,7 +253,18 @@ function animalResolve(p:TT.Vector3,r:number){
 }
 
 export function collide(p:[number,number,number],previous:[number,number,number]=p,maxHeight=7){cursor.set(...previous);point.set(p[0],Math.min(maxHeight,p[1]),p[2]);const n=Math.max(1,Math.ceil(cursor.distanceTo(point)/.12));delta.subVectors(point,cursor).multiplyScalar(1/n);for(let step=0;step<n;step++){cursor.add(delta);for(let k=0;k<4;k++){animalResolve(cursor,.95);staticResolve(cursor,.95);}}p[0]=cursor.x;p[1]=cursor.y;p[2]=cursor.z;}
-export function meshClearance(p:[number,number,number],r=.94){probe.center.set(...p);probe.radius=r;triangles.length=0;tree.getSphereTriangles(probe,triangles);let depth=0;if(p[1]<floorAt(p[0],p[2])+r+.7)bedTriangles(probe.center,tri=>{tri.closestPointToPoint(probe.center,bedPoint);depth=Math.max(depth,r-bedPoint.distanceTo(probe.center));});for(const tri of triangles){tri.closestPointToPoint(probe.center,closest);depth=Math.max(depth,r-closest.distanceTo(probe.center));}return Math.max(depth,0);}
+export function meshClearance(p:[number,number,number],r=.94){probe.center.set(...p);probe.radius=r;triangles.length=0;sphereTriangles();let depth=0;if(p[1]<floorAt(p[0],p[2])+r+.7)bedTriangles(probe.center,tri=>{tri.closestPointToPoint(probe.center,bedPoint);depth=Math.max(depth,r-bedPoint.distanceTo(probe.center));});for(const tri of triangles){tri.closestPointToPoint(probe.center,closest);depth=Math.max(depth,r-closest.distanceTo(probe.center));}return Math.max(depth,0);}
+
+function sphereTriangles(){
+ tree.getSphereTriangles(probe,triangles);
+ const {x,z}=probe.center,r=probe.radius;
+ for(let tz=Math.floor((z-r)/tileSize);tz<=Math.floor((z+r)/tileSize);tz++){
+  for(let tx=Math.floor((x-r)/tileSize);tx<=Math.floor((x+r)/tileSize);tx++){
+   const tile=reefTiles.get(reefKey(tx,tz));
+   if(tile?.bounds.some(box=>box.intersectsSphere(probe)))collisionTree(tile).getSphereTriangles(probe,triangles);
+  }
+ }
+}
 
 const captureRay=new T.Ray();
 export function blocksCaptureView(source:[number,number,number], target:[number,number,number]){
@@ -173,6 +276,16 @@ export function blocksCaptureView(source:[number,number,number], target:[number,
  }
  captureRay.origin.set(x,y,z);
  captureRay.direction.set((tx-x)/length,(ty-y)/length,(tz-z)/length);
+ const limit=length-.08;
  const hit=tree.rayIntersect(captureRay);
- return !!hit&&hit.distance<length-.08;
+ if(hit&&hit.distance<limit)return true;
+ for(let iz=Math.floor(Math.min(z,tz)/tileSize);iz<=Math.floor(Math.max(z,tz)/tileSize);iz++){
+  for(let ix=Math.floor(Math.min(x,tx)/tileSize);ix<=Math.floor(Math.max(x,tx)/tileSize);ix++){
+   const tile=reefTiles.get(reefKey(ix,iz));
+   if(!tile?.bounds.some(box=>captureRay.intersectsBox(box)))continue;
+   const result=collisionTree(tile).rayIntersect(captureRay);
+   if(result&&result.distance<limit)return true;
+  }
+ }
+ return false;
 }

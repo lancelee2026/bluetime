@@ -2,7 +2,7 @@ import * as T from 'three';
 import type * as TT from '../../node_modules/@types/three/index';
 import type { CucumberPose } from './cucumber-pose';
 import type { ShallowLife } from './shallow-life';
-import { shallowSite } from './open-water';
+import {authoredWaters,nearestOasis,shallowSite,type Oasis} from './open-water';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { movingVolumes, rockField, sandFloor, steerAboveReef, swimmerExtent, swimmerBelowSurface } from './landscape';
 import { tileSize, type HabitatPlant } from './open-water';
@@ -64,6 +64,7 @@ export const reefFishStroke = 'transformed.z+=sin(uOceanTime*10.+position.x*9.)*
 
 export class SeaLife {
   private readonly dolphin: TT.Mesh[] = [];
+  private dolphinOasis?:Oasis;
   private readonly strokeDolphins: ReturnType<typeof dolphinTail>[]=[];
   private readonly reefFish: TT.Mesh[] = [];
   private readonly silvers: TT.InstancedMesh;
@@ -217,18 +218,25 @@ export class SeaLife {
   update(t: number, x: number, z: number, yaw: number, quality: number, catches: ShallowLife) {
     this.maxSwimmerHeight=-Infinity;
     this.sightings.dolphins=0;this.sightings.reefFish=0;
+    const previous=this.dolphinOasis,local=authoredWaters(x,z);
+    if(previous?Math.hypot(previous.x-x,previous.z-z)>58:!local){
+      this.dolphinOasis=local?undefined:nearestOasis(x,z,site=>site.dolphins)
+        ??nearestOasis(x,z,()=>true);
+    }
+    const bay=this.dolphinOasis;
     for(const [i,mesh] of this.dolphin.entries()){
       const cycle=t*dolphinBeat+i*1.87;
       // Integrate the speed pulse so a continuous downstroke adds distance
       // and the return stroke carries forward momentum on the same route.
-      const phase=t*dolphinPace+i*.37+.25
+      const phase=t*dolphinPace+i*.37+.25+(bay?.turn??0)
         -dolphinPace*dolphinThrust/dolphinBeat*Math.sin(cycle-1.02);
-      const px=7.8*Math.sin(phase)-i*7, pz=-12-i*37+15*Math.cos(phase);
+      const px=(bay?.x??0)+7.8*Math.sin(phase)-i*(bay?3.5:7);
+      const pz=(bay?.z??-12)-i*(bay?6:37)+(bay?11:15)*Math.cos(phase);
       mesh.position.set(px,Math.max(sandFloor(px,pz)+6.6,-9.0+i*1.8)+.11*Math.sin(cycle-1.30),pz);
-      const yaw=Math.atan2(15*Math.sin(phase),7.8*Math.cos(phase));
+      const yaw=Math.atan2((bay?11:15)*Math.sin(phase),7.8*Math.cos(phase));
       const climb=steerAboveReef(mesh.position,yaw,this.swimRadii[i]);
       mesh.rotation.set(.08*Math.sin(phase),yaw,climb-.092*Math.sin(cycle-.32),'YXZ');
-      mesh.visible=(x-px)**2+(z-pz)**2<56**2&&swimmerBelowSurface(mesh.position.y,this.swimRadii[i]);
+      mesh.visible=(x-px)**2+(z-pz)**2<(bay?38:56)**2&&swimmerBelowSurface(mesh.position.y,this.swimRadii[i]);
       if(mesh.visible)this.strokeDolphins[i](cycle);
       if(mesh.visible)this.maxSwimmerHeight=Math.max(this.maxSwimmerHeight,mesh.position.y+this.swimRadii[i]);
       this.sightings.dolphins+=Number(mesh.visible);
