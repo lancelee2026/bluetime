@@ -7,7 +7,7 @@ import { rigCrab, rigScallop, scallopValves } from './shore-models';
 import { Sediment } from './sediment';
 import { catchCodes, catchKinds, names, type Catch, type CatchKind, type FixedKind } from './catch-log';
 
-type Sighting = Catch & { screen: [number, number]; settled: boolean; fled:boolean };
+type Sighting = Catch & { screen: [number, number]; settled: boolean; fled:boolean; pursuit?:boolean };
 type CaptureView = {
   bonuses: Partial<Record<CatchKind, boolean>>;
   project: (point: [number, number, number]) => [number, number, number];
@@ -42,6 +42,9 @@ type Animal = {
   size: number;
   scares: number;
   disappearing: boolean;
+  escapeDistance: number;
+  outOfViewAt?: number;
+  landing?: {at:number;lift:number};
 };
 
 const placements: ReadonlyArray<readonly [string, CatchKind, number, number, number, number]> = [
@@ -130,7 +133,7 @@ export class ShallowLife {
       const group=new T.Group(), origin=new T.Vector3();
       const animal:Animal={id:'',kind,group,origin,from:new T.Vector3(),to:new T.Vector3(),
         start:-9,until:-9,collected:false,restYaw:0,size:1,moveYaw:0,baseYaw:0,lastPose:-1,
-        fleeing:false,walking:false,alerted:false,startleArmed:true,leaveAt:0,duration:1,gait:0,scares:0,disappearing:false};
+        fleeing:false,walking:false,alerted:false,startleArmed:true,leaveAt:0,duration:1,gait:0,scares:0,disappearing:false,escapeDistance:0};
       if(kind==='crab'){
         const rig=rigCrab(crab,crabMaterial);
         this.geometries.push(...rig.geometries);
@@ -167,6 +170,9 @@ export class ShallowLife {
     animal.gait=0;
     animal.scares=0;
     animal.disappearing=false;
+    animal.escapeDistance=0;
+    animal.outOfViewAt=undefined;
+    animal.landing=undefined;
     animal.alerted=animal.fleeing=animal.walking=false;
     animal.startleArmed=true;
     animal.collected=this.absent(id,Date.now());
@@ -186,7 +192,7 @@ export class ShallowLife {
 
   private syncHabitats(x:number,z:number,time:number) {
     for(const [key,bed] of this.habitats){
-      if(Math.hypot(x-bed.x,z-bed.z)<=unloadRange)continue;
+      if(Math.hypot(x-bed.x,z-bed.z)<=unloadRange||bed.animals.some(animal=>animal.disappearing&&animal.fleeing&&!animal.collected))continue;
       for(const animal of bed.animals){
         this.group.remove(animal.group);
         this.animals.splice(this.animals.indexOf(animal),1);
@@ -322,8 +328,9 @@ export class ShallowLife {
       }
       const p = animal.group.position;
       const near=Math.hypot(x-p.x,z-p.z)<16 && Math.abs(y-p.y)<12;
-      animal.group.visible=near;
-      if(!near)continue;
+      const swimmingAway=animal.kind==='scallop'&&animal.fleeing&&animal.disappearing;
+      animal.group.visible=near||swimmingAway;
+      if(!near&&!animal.disappearing)continue;
       this.nearCatchBed ||= Math.hypot(x-p.x,y-p.y,z-p.z)<9;
       const reward = captureView.bonuses[animal.kind];
       const mobile=animal.kind==='crab'||animal.kind==='scallop';
@@ -332,9 +339,12 @@ export class ShallowLife {
         this.wander(animal,time);
       const elapsed = time - animal.start;
       const warning = crab && animal.fleeing ? crabWarning : 0;
-      const progress = T.MathUtils.clamp((elapsed-warning) / animal.duration,0,1);
+      const longEscape=animal.fleeing&&animal.disappearing;
+      const seconds=elapsed-warning;
+      const progress = T.MathUtils.clamp(seconds / animal.duration,0,1);
+      const dig=crab&&longEscape?T.MathUtils.smoothstep(seconds-animal.duration,.48,2.40):0;
       const moving = (animal.walking||animal.fleeing) && progress < 1;
-      const fleeing = moving && animal.fleeing;
+      const fleeing = animal.fleeing&&(moving||longEscape);
       if(moving&&animal.walking)this.roamingCrabs++;
       if(animal.walking){
         p.lerpVectors(animal.from,animal.to,T.MathUtils.smootherstep(progress,0,1));
@@ -345,15 +355,20 @@ export class ShallowLife {
       }else if(animal.fleeing){
         const stroke=elapsed*3.5;
         const pulse=progress+Math.sin(stroke*Math.PI*2)*.019*Math.sin(progress*Math.PI);
-        // Accelerate into the sideways run, then ease out over the longer second half.
-        const run=progress*progress*(6-8*progress+3*progress*progress);
-        p.lerpVectors(animal.from,animal.to,crab?run:pulse);
+        // Carry speed across swim segments. Keep the short runs and the final
+        // crab approach easing to a stop.
+        const run=longEscape?.58*progress+.42*T.MathUtils.smoothstep(progress,0,1)
+          :progress*progress*(6-8*progress+3*progress*progress);
+        p.lerpVectors(animal.from,animal.to,crab?run:longEscape?progress:pulse);
       }
-      const lift=!crab&&fleeing?Math.sin(progress*Math.PI)**1.4*.47
-        +(animal.disappearing?.8*T.MathUtils.smoothstep(progress,.38,1):0):0;
-      p.y=floorAt(p.x,p.z)+lift;
-      if(crab&&animal.disappearing&&animal.fleeing)
-        p.y-=.28*T.MathUtils.smoothstep(progress,.69,1);
+      const lift=!crab&&fleeing
+        ? longEscape ? (.75+.12*Math.sin(time*5.2))*T.MathUtils.smoothstep(animal.escapeDistance+progress*2,0,2)
+          :Math.sin(progress*Math.PI)**1.4*.47
+        : 0;
+      const landing=animal.landing;
+      const sink=landing?T.MathUtils.smoothstep(time,landing.at,landing.at+.82):1;
+      p.y=floorAt(p.x,p.z)+lift+(landing?.lift??0)*(1-sink)-dig*.34;
+      if(sink===1)animal.landing=undefined;
       if (moving) {
         const turn=Math.atan2(Math.sin(animal.moveYaw-animal.baseYaw),Math.cos(animal.moveYaw-animal.baseYaw));
         animal.group.rotation.y=animal.baseYaw+turn*T.MathUtils.smoothstep(progress,0,.24);
@@ -366,7 +381,7 @@ export class ShallowLife {
         const dt=Math.min(.12,time-Math.max(0,animal.lastPose));
         animal.lastPose = time;
         const running=T.MathUtils.smoothstep(progress,0,.23)*(1-T.MathUtils.smoothstep(progress,.47,1));
-        const effort=fleeing?.055+.85*running:animal.walking?.32+.38*Math.sin(progress*Math.PI):.055;
+        const effort=dig>0?.32*(1-dig):fleeing&&moving?.055+.85*running:animal.walking?.32+.38*Math.sin(progress*Math.PI):.055;
         animal.gait+=dt*(.41+effort*.79);
         const yaw=animal.group.rotation.y, scale=animal.size, c=Math.cos(yaw)*scale, s=Math.sin(yaw)*scale;
         const direction=Math.cos(animal.moveYaw-animal.baseYaw)>=0?1:-1;
@@ -383,8 +398,9 @@ export class ShallowLife {
       }
       let pitch = 0, gape = defense;
       if (animal.shell) {
-        const envelope = fleeing ? T.MathUtils.smoothstep(progress,0,.16)*(1-T.MathUtils.smoothstep(progress,.68,1)) : 0;
-        const cycle = elapsed * 3.5 % 1;
+        const envelope = fleeing ? longEscape ? T.MathUtils.smoothstep(animal.escapeDistance+progress,0,.28)
+          :T.MathUtils.smoothstep(progress,0,.16)*(1-T.MathUtils.smoothstep(progress,.68,1)) : 0;
+        const cycle = (longEscape?time:elapsed) * 3.5 % 1;
         // Open gradually, snap shut, then glide on the jet with the hinge trailing.
         const clap = T.MathUtils.smoothstep(cycle,0,.54)*(1-T.MathUtils.smoothstep(cycle,.59,.79));
         pitch = envelope * (.43 + .11 * clap);
@@ -392,25 +408,50 @@ export class ShallowLife {
           + (fleeing ? envelope * clap * .46 : 0);
         animal.shell(pitch, gape);
       }
+      const point:Point=[p.x,p.y+.13,p.z];
+      if(longEscape){
+        if(crab&&seconds>=animal.duration+2.4){
+          this.recycleEscape(animal);
+          continue;
+        }
+        if(crab&&seconds>=animal.duration+.48&&animal.outOfViewAt===undefined){
+          animal.outOfViewAt=time;
+          this.sediment.disturb(this.origin.set(p.x,floorAt(p.x,p.z)+.04,p.z),time,18);
+        }
+        if(!crab){
+          const [sx,sy,forward]=captureView.project(point);
+          const outside=forward<=0||Math.abs(sx)>1.08||Math.abs(sy)>1.08||forward>=59;
+          const travelled=animal.escapeDistance+animal.from.distanceTo(animal.to)*progress;
+          if(travelled>=4.6&&outside)animal.outOfViewAt??=time;
+          else animal.outOfViewAt=undefined;
+          if(animal.outOfViewAt!==undefined&&time-animal.outOfViewAt>.65){
+            this.recycleEscape(animal);
+            continue;
+          }
+          if(!moving){
+            animal.escapeDistance=travelled;
+            const heading=Math.atan2(p.z-z,p.x-x);
+            if(!this.escapeSegment(animal,heading,time,false,true)&&
+              !this.escapeSegment(animal,heading,time,false,true,1.48)){
+              // A blocked swimmer settles here. Never remove a visible animal.
+              animal.landing={at:time,lift};
+              animal.disappearing=animal.fleeing=false;
+              animal.until=time+2;
+            }
+          }
+        }
+      }
       if (fleeing) {
         this.escapeSample = {id:animal.id,kind:animal.kind,x:p.x,y:p.y,z:p.z,pitch,gape};
       } else if (animal.fleeing) {
         animal.fleeing = false;
-        if(animal.disappearing){
-          animal.collected=true;
-          animal.group.visible=false;
-          this.persistDepletion(animal.id,480);
-          if(crab)this.sediment.disturb(this.origin.set(p.x,floorAt(p.x,p.z)+.04,p.z),time,16);
-          continue;
-        }
         animal.leaveAt=time+1.4+Math.random()*3;
         if(!crab)this.sediment.disturb(this.origin.set(p.x,p.y+.045,p.z),time,15);
       }
-      if (!under || distance > 3.15) continue;
-      const [sx,sy,depth] = captureView.project([p.x,p.y+.13,p.z]);
+      if (!under || distance > 3.15 || dig>.72) continue;
+      const [sx,sy,depth] = captureView.project(point);
       const seen = depth > .12 && Math.abs(sx) < .90 && Math.abs(sy) < .89;
       if (!seen && distance > 1.7) continue;
-      const point: [number, number, number] = [p.x, p.y+.13, p.z];
       if (blocksCaptureView(view.pos, point)) continue;
       if (mobile && !fleeing && (!crab||animal.startleArmed) && time > animal.until && distance < (crab ? 1.72 : 1.58)
         && (speed > (crab && reward ? 1.32 : .94) || distance < .89)) {
@@ -418,11 +459,11 @@ export class ShallowLife {
         continue;
       }
       const reach = reward && !crab ? 3.15 : mobile ? 2.75 : 2.4;
-      if (!seen || fleeing || distance > reach) continue;
+      if (!seen || distance > reach) continue;
       const score = Math.hypot(sx,sy+.04)*2 + distance*.20+(mobile?0:.08);
       if (score >= best) continue;
-      this.active = {animal,sighting:{id:animal.id,kind:animal.kind,screen:[sx,sy],fled:animal.alerted,
-        settled:Math.abs(sx)<.67&&Math.abs(sy+.04)<.72}};
+      this.active = {animal,sighting:{id:animal.id,kind:animal.kind,screen:[sx,sy],fled:animal.alerted,pursuit:fleeing,
+        settled:fleeing?Math.abs(sx)<.30&&Math.abs(sy+.04)<.34:Math.abs(sx)<.67&&Math.abs(sy+.04)<.72}};
       best = score;
     }
   }
@@ -452,40 +493,57 @@ export class ShallowLife {
       && !blocksCaptureView([p.x,floorAt(p.x,p.z)+.22,p.z],[x,targetY+.22,z]);
   }
 
-  private flee(animal: Animal, x: number, z: number, time: number, crab: boolean) {
-    const p = animal.group.position;
-    const away = Math.atan2(p.z-z,p.x-x);
-    const scares=animal.scares+1;
-    const leave=scares>1&&Math.random()<Math.min(.90,(scares-1)*(crab?.29:.46));
-    const range=leave&&!crab?3.35:crab?1.70:1.38;
-    for (const offset of this.pathOffsets) {
-      const turn = away + offset;
-      const nx = T.MathUtils.clamp(p.x+Math.cos(turn)*range,animal.origin.x-5,animal.origin.x+5);
-      const nz = T.MathUtils.clamp(p.z+Math.sin(turn)*range,animal.origin.z-5,animal.origin.z+5);
-      if (Math.hypot(p.x-nx,p.z-nz)<.70) continue;
-      if(!this.openPath(p,nx,nz))continue;
+  private recycleEscape(animal:Animal){
+    animal.fleeing=false;
+    animal.collected=true;
+    animal.group.visible=false;
+    this.persistDepletion(animal.id,480);
+  }
+
+  private escapeSegment(animal:Animal,away:number,time:number,crab:boolean,leaving:boolean,
+    range=leaving?(crab?4.25:3.45):crab?1.70:1.38){
+    const p=animal.group.position;
+    for(const offset of this.pathOffsets){
+      const heading=away+offset;
+      const x=p.x+Math.cos(heading)*range,z=p.z+Math.sin(heading)*range;
+      const nx=leaving?x:T.MathUtils.clamp(x,animal.origin.x-5,animal.origin.x+5);
+      const nz=leaving?z:T.MathUtils.clamp(z,animal.origin.z-5,animal.origin.z+5);
+      if(Math.hypot(p.x-nx,p.z-nz)<.70||!this.openPath(p,nx,nz))continue;
+      if(crab&&leaving){
+        const slope=Math.hypot(floorAt(nx+.4,nz)-floorAt(nx-.4,nz),floorAt(nx,nz+.4)-floorAt(nx,nz-.4));
+        if(slope>.38||meshClearance([nx,floorAt(nx,nz)+.30,nz],.25)>.008)continue;
+      }
       animal.from.copy(p);
       animal.to.set(nx,p.y,nz);
-      const heading = Math.atan2(nz-p.z,nx-p.x);
-      animal.baseYaw = animal.group.rotation.y;
-      if (crab) {
-        const side = Math.cos(heading+animal.baseYaw)>=0 ? 0 : Math.PI;
-        animal.moveYaw = -heading+side;
-      } else animal.moveYaw = Math.atan2(p.x-nx,p.z-nz);
-      animal.start = time;
-      animal.duration=crab?crabRun:1.58;
-      animal.walking=false;
-      animal.scares=scares;
-      animal.disappearing=leave;
-      animal.until = time + (crab?crabRecovery:2.04);
-      animal.startleArmed=false;
-      animal.fleeing = animal.alerted = true;
-      if(!crab)this.sediment.disturb(this.origin.set(p.x,floorAt(p.x,p.z)+.075,p.z),time,24,heading+Math.PI);
-      this.escapes++;
-      this.lastEscape = names[animal.kind];
-      this.lastFled = animal.id;
-      return;
+      animal.baseYaw=animal.group.rotation.y;
+      const turn=Math.atan2(nz-p.z,nx-p.x);
+      animal.moveYaw=crab?-turn+(Math.cos(turn+animal.baseYaw)>=0?0:Math.PI):Math.atan2(p.x-nx,p.z-nz);
+      animal.start=time;
+      animal.duration=leaving?(crab?3.70:range/1.60):crab?crabRun:1.58;
+      return true;
     }
+    return false;
+  }
+
+  private flee(animal: Animal, x: number, z: number, time: number, crab: boolean) {
+    const p=animal.group.position;
+    const away=Math.atan2(p.z-z,p.x-x);
+    const scares=animal.scares+1;
+    const chance=Math.min(crab?.18:.24,(crab?.09:.12)+(scares-2)*.025);
+    const leave=scares>1&&Math.random()<chance&&this.escapeSegment(animal,away,time,crab,true);
+    if(!leave&&!this.escapeSegment(animal,away,time,crab,false))return;
+    animal.walking=false;
+    animal.scares=scares;
+    animal.disappearing=leave;
+    animal.escapeDistance=0;
+    animal.outOfViewAt=undefined;
+    animal.until=time+(crab?crabRecovery:2.04);
+    animal.startleArmed=false;
+    animal.fleeing=animal.alerted=true;
+    if(!crab)this.sediment.disturb(this.origin.set(p.x,floorAt(p.x,p.z)+.075,p.z),time,24,away+Math.PI);
+    this.escapes++;
+    this.lastEscape=names[animal.kind];
+    this.lastFled=animal.id;
   }
 
   get target() { return this.active?.sighting; }
@@ -501,6 +559,7 @@ export class ShallowLife {
     if(picked.animal){
       const animal=picked.animal;
       animal.collected=true;
+      animal.walking=animal.fleeing=animal.disappearing=false;
       animal.collectedAt=time;
       const p=animal.group.position;
       this.sediment.disturb(this.origin.set(p.x,floorAt(p.x,p.z)+.06,p.z),time,7);

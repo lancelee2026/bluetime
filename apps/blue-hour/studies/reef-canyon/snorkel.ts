@@ -17,6 +17,7 @@ export class ShoreCatch {
   private readonly summary = document.querySelector<HTMLElement>('#dive-summary')!;
   private submersed = false;
   private focus?: string;
+  private pressedTarget?: string;
   private time = 0;
   private settled = 0;
   private nextAt = 0;
@@ -34,7 +35,15 @@ export class ShoreCatch {
     this.hint = this.log.guideSeen ? 'seen' : 'down';
     this.life.reset(this.log.ids);
     this.paintHint();
-    this.cue.addEventListener('click', () => this.capture(this.time));
+    this.cue.addEventListener('pointerdown',event=>{
+      this.pressedTarget=this.life.target?.id;
+      if(this.life.target?.pursuit)this.cue.setPointerCapture(event.pointerId);
+    });
+    this.cue.addEventListener('pointercancel',()=>{this.pressedTarget=undefined;});
+    this.cue.addEventListener('click',event=>{
+      if(event.detail===0||this.pressedTarget===this.life.target?.id)this.capture(this.time);
+      this.pressedTarget=undefined;
+    });
     this.teach.addEventListener('click', () => {
       if (this.hint !== 'seen') this.gesture(this.hint);
     });
@@ -167,12 +176,14 @@ export class ShoreCatch {
       }
       this.focus=target.id;
       this.cue.classList.toggle('goal',this.countsForTask(target));
+      this.cue.classList.toggle('pursuit',!!target.pursuit);
       const [x,y]=target.screen;
-      this.settled=turning||speed>.39||!target.settled?0:this.settled+dt;
+      const dwell=target.pursuit?.90:.62;
+      this.settled=!target.settled||(!target.pursuit&&(turning||speed>.39))?0:this.settled+dt;
       this.cue.style.left=50+x*50+'%';
       this.cue.style.top=50-y*50+'%';
-      this.cue.style.setProperty('--lock',Math.min(1,this.settled/.62).toFixed(3));
-      if(this.settled>=.62) this.capture(t);
+      this.cue.style.setProperty('--lock',Math.min(1,this.settled/dwell).toFixed(3));
+      if(this.settled>=dwell) this.capture(t);
     } else {
       this.focus=undefined;
       this.settled=0;

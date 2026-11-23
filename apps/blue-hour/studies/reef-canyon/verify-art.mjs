@@ -75,28 +75,53 @@ import {surfaceHeight as waveAt} from './surface-view';
   }
 };
 
-(window as any).__inspectRepeatedEscape=(kind:'scallop'|'crab')=>{
+(window as any).__inspectRepeatedEscape=(kind:'scallop'|'crab',capture=false)=>{
   paused=true;
   const life=renderer.shallow as any, isCrab=kind==='crab';
-  const animal=life.animals.find((item:any)=>item.kind===kind&&!item.collected);
-  const origin=animal.origin.clone();
-  const update=(time:number)=>life.update(time,{pos:[origin.x,origin.y+2,origin.z],yaw:0,pitch:0},0,
-    {bonuses:{},project:()=>[0,0,-1]});
-  life.flee(animal,origin.x,origin.z+1,t,isCrab);
+  const animal=life.animals.find((item:any)=>item.id===(isCrab?'c1':'s1'));
+  const origin=animal.origin, start=t+10;
+  function update(time:number,inFrame=true){
+    const p=animal.group.position;
+    life.update(time,{pos:[p.x,p.y+1.4,p.z+.72],yaw:0,pitch:0},0,{
+      bonuses:{},project:([x,y,z]:[number,number,number])=>
+        inFrame&&Math.hypot(x-p.x,y-p.y-.13,z-p.z)<.14?[0,0,1]:[1.45,0,1],
+    });
+  }
+  life.flee(animal,origin.x,origin.z+1,start,isCrab);
   const first=animal.fleeing&&!animal.disappearing;
-  update(t+2);
+  update(start+2.3);
   const random=Math.random;
+  const encounter=start+4;
   try{
     Math.random=()=>0;
-    life.flee(animal,animal.group.position.x,animal.group.position.z+1,t+4,isCrab);
+    life.flee(animal,animal.group.position.x,animal.group.position.z+1,encounter,isCrab);
   }finally{Math.random=random;}
   const second=animal.fleeing&&animal.disappearing;
-  update(t+5.15);
-  const mid=animal.group.position;
-  const lift=mid.y-floorAt(mid.x,mid.z);
-  update(t+7);
-  life.reset([],t+7);
-  return {first,second,lift,hidden:!animal.group.visible,seconds:(life.depleted[animal.id]-Date.now())/1000};
+  const from=animal.group.position.clone();
+  let tracking=false,keptInView=false,depthBeforeDig=0,travel=0;
+  for(let i=1;i<=120;i++){
+    const elapsed=i*.05;
+    update(encounter+elapsed);
+    const p=animal.group.position;
+    if(elapsed<3.4)depthBeforeDig=Math.max(depthBeforeDig,floorAt(p.x,p.z)-p.y);
+    travel=Math.max(travel,Math.hypot(p.x-from.x,p.z-from.z));
+    tracking||=life.target?.id===animal.id&&life.target.pursuit===true;
+    if(capture&&tracking){
+      view.pos=[p.x,p.y+1.4,p.z+.72];
+      const controller=shore as any, originalProject=controller.project;
+      controller.project=([x,y,z]:[number,number,number])=>
+        Math.hypot(x-p.x,y-p.y-.13,z-p.z)<.14?[0,0,1]:[1.45,0,1];
+      try{shore.update(encounter+elapsed,.05,1.16,0,true,false);}
+      finally{controller.project=originalProject;}
+      return {target:life.target?.id,expected:animal.id};
+    }
+    if(!isCrab&&elapsed>=5)keptInView||=animal.fleeing&&animal.group.visible&&!animal.collected;
+  }
+  if(!isCrab)for(let i=121;i<=145;i++)update(encounter+i*.05,false);
+  else update(encounter+6.45);
+  life.reset([],encounter+8);
+  return {first,second,tracking,keptInView,travel,depthBeforeDig,hidden:!animal.group.visible,
+    seconds:(life.depleted[animal.id]-Date.now())/1000};
 };
 (window as any).__inspectArt=(kind:string, side:number, close:boolean)=>{
   paused=true;t=3.2;
@@ -976,11 +1001,24 @@ try{
     assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('blue-hour.snorkel.v1')).score),profile.score);
     for(const kind of ['crab','scallop']){
       const escaped=await page.evaluate(kind=>window.__inspectRepeatedEscape(kind),kind);
-      assert(escaped.first&&escaped.second&&escaped.hidden&&escaped.seconds>470,JSON.stringify({kind,escaped}));
-      if(kind==='scallop')assert(escaped.lift>.55,'the departing scallop swims up and away');
+      assert(escaped.first&&escaped.second&&escaped.tracking&&escaped.hidden&&escaped.seconds>470,JSON.stringify({kind,escaped}));
+      if(kind==='scallop')assert(escaped.keptInView&&escaped.travel>4.6,JSON.stringify(escaped));
+      else assert(escaped.travel>4&&escaped.depthBeforeDig<.005,JSON.stringify(escaped));
     }
+    await page.evaluate(()=>{
+      const profile=JSON.parse(localStorage.getItem('blue-hour.snorkel.v1'));
+      delete profile.depleted.s1;
+      localStorage.setItem('blue-hour.snorkel.v1',JSON.stringify(profile));
+    });
+    await page.reload();
+    await page.waitForFunction(()=>document.body.dataset.ready==='true');
+    const chase=await page.evaluate(()=>window.__inspectRepeatedEscape('scallop',true));
+    assert.equal(chase.target,chase.expected);
+    const movingCue=page.locator('#catch-cue.pursuit');
+    await movingCue.click();
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('blue-hour.snorkel.v1')).depleted.s1> Date.now()+290000),true);
     assert.deepEqual(errors,[]);
-    console.log('Verified rotated input, reef captures, saved position and score, and repeated-escape recycling.');
+    console.log('Verified persistent dives, visible long escapes, and collecting during pursuit.');
   }else if(args.includes('--octopus-sequence')){
     await page.setViewportSize({width:800,height:480});
     const encoder=spawn('ffmpeg',['-hide_banner','-loglevel','error','-y','-f','image2pipe','-framerate','25',
