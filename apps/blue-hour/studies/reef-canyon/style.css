@@ -77,6 +77,9 @@ button:disabled{opacity:.45}
 .at-entry #dive-credits{visibility:hidden}
 
 #dive-rank,#catch-bag{position:absolute;right:var(--pad-x);bottom:calc(27px + env(safe-area-inset-bottom,0px));color:#f0f8e4;font-size:12px;letter-spacing:.05em;padding:7px 8px;text-shadow:0 1px 5px #073644;background:none;border:0}
+#dive-rank{min-height:44px;display:flex;align-items:center;gap:7px;padding:6px 11px;bottom:calc(21px + env(safe-area-inset-bottom,0px));border:1px solid #dff5ed52;border-radius:20px;background:#0b35465e}
+#dive-rank small{font-size:11px;color:#e6f6ad;padding-left:7px;border-left:1px solid #dff5ed52}
+#dive-rank[aria-expanded=true] svg{transform:rotate(180deg)}
 #catch-bag{pointer-events:none}
 #skill-panel{position:absolute;z-index:3;right:var(--pad-x);bottom:calc(65px + env(safe-area-inset-bottom,0px));width:min(306px,calc(100% - 44px));padding:16px;color:#edf7e6;background:#10343ced;border:1px solid #afcbc653;border-radius:16px;font-size:13px}
 #skill-panel header,.skill-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -90,5 +93,9 @@ button:disabled{opacity:.45}
 .target-ring{--lock:0;position:absolute;width:22px;height:22px;border:1px solid #d3eeab;border-radius:50%;opacity:calc(.48 + var(--lock)*.48);transform:translate(-50%,-110%) scale(calc(1 - var(--lock)*.5));box-shadow:0 0 8px #dcee9a40;pointer-events:none}
 .target-ring.pursuit{border-style:dashed}
 #swim-pad:before{content:"";position:absolute;inset:3px;border-radius:50%;background:conic-gradient(#d9ee9ac7 var(--stamina,100%),#bddbc11c 0);mask:radial-gradient(transparent 68%,#000 71%);opacity:.5;pointer-events:none}
-#swim-pad.sprint:before{opacity:1}
+#swim-pad[data-sprint-state=sprint]:before{opacity:1}
+#swim-pad[data-sprint-state=cooldown]:before{background:conic-gradient(#f2cb95bf var(--stamina,0%),#bddbc138 0);opacity:.88}
+#swim-pad[data-sprint-state=recenter]:before{opacity:.86}
+#skill-panel:not([hidden])~#swim-pad{pointer-events:none;opacity:.32}
+#swim-pad small{position:absolute;left:50%;bottom:100%;transform:translate(-50%,-6px);color:#e9f5df;text-shadow:0 1px 4px #083746;white-space:nowrap;font-size:11px;pointer-events:none}
 .at-entry #dive-rank,.at-entry #catch-bag,.at-entry #secondary-locks,.at-entry #skill-panel{visibility:hidden}

@@ -2,6 +2,7 @@ export function installDiveControls(
   wake: () => void,
   resize: () => void,
   saveLandscape: (enabled: boolean) => void,
+  releaseSprint: () => void,
 ) {
   const stage = document.querySelector<HTMLElement>('#dive-stage')!;
   const pad = document.querySelector<HTMLElement>('#swim-pad')!;
@@ -19,6 +20,7 @@ export function installDiveControls(
     axis.forward = axis.lateral = 0;
     knob.style.transform = '';
     pad.classList.remove('active');
+    releaseSprint();
     if(active!==null&&pad.hasPointerCapture(active))pad.releasePointerCapture(active);
   }
 
@@ -42,6 +44,7 @@ export function installDiveControls(
     const x=rotated?dy:dx,y=rotated?-dx:dy;
     const length=Math.hypot(x,y);
     const amount=Math.min(1,length/radius);
+    if(amount<.85)releaseSprint();
     const live=Math.max(0,(amount-.12)/.88);
     axis.lateral=length?x/length*live:0;
     axis.forward=length?-y/length*live:0;

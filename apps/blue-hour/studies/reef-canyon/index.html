@@ -22,7 +22,10 @@
 <section id="task-strip" aria-label="捕捞任务" hidden>
   <span id="task-goal"></span><span id="task-note" role="status"></span>
 </section>
-<button id="dive-rank" type="button" aria-expanded="false" hidden></button>
+<button id="dive-rank" type="button" aria-controls="skill-panel" aria-expanded="false" hidden>
+  <span></span><small hidden>可加点</small>
+  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 10 4-4 4 4"/></svg>
+</button>
 <section id="skill-panel" aria-label="潜水技能" hidden></section>
 <div id="secondary-locks" aria-hidden="true"></div>
 <span id="catch-bag" hidden></span>
@@ -30,7 +33,7 @@
 <p id="status" role="status">正在入水</p>
 <button id="swim-guide" aria-label="朝下游" hidden><span aria-hidden="true"></span></button>
 <button id="catch-cue" type="button" aria-label="捕捞" hidden><i aria-hidden="true"></i></button>
-<div id="swim-pad" role="group" aria-label="游动方向盘"><span aria-hidden="true"></span><i aria-hidden="true"></i></div>
+<div id="swim-pad" role="group" aria-label="游动方向盘"><span aria-hidden="true"></span><i aria-hidden="true"></i><small hidden>松杆再推</small></div>
 <a id="dive-credits" href="#credits" aria-label="素材署名">
   <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 9v5m0-8v1"/></svg>
 </a>

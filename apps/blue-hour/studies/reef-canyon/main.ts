@@ -23,7 +23,9 @@ const sound = new DiveSound();
 const log = new CatchLog();
 const sprint=new Sprint();
 const pad=document.querySelector<HTMLElement>('#swim-pad')!;
+const sprintHint=pad.querySelector('small')!;
 let staminaTick=-1;
+let sprintState=sprint.state;
 const keys = new Set<string>();
 const surface = shallowSite.waterline;
 const view: View = shoreEntry();
@@ -61,7 +63,7 @@ const controls=installDiveControls(()=>{
   steeringWithPad=pointer!==null;
   if(!padSound){useSound();padSound=true;}
   wake();
-},()=>renderer?.resize(),enabled=>log.setLandscape(enabled));
+},()=>renderer?.resize(),enabled=>log.setLandscape(enabled),()=>sprint.release());
 let padSound=false;
 
 function startGuide(direction:'down'|'up') {
@@ -121,7 +123,12 @@ function loop(now:number) {
     staminaTick=stamina;
     pad.style.setProperty('--stamina',stamina+'%');
   }
-  pad.classList.toggle('sprint',sprint.active);
+  const nextSprintState=sprint.state;
+  if(nextSprintState!==sprintState){
+    sprintState=nextSprintState;
+    pad.dataset.sprintState=sprintState;
+    sprintHint.hidden=sprintState!=='recenter';
+  }
   document.body.dataset.sprint=String(sprint.active);
   const speed=(view.pos[1]>=surface?1.42:2.13)*(1+.04*log.ranks.speed)*(1+sprint.boost*(3.05/2.13-1));
   const run=thrust*Math.cos(swimPitch);
@@ -272,7 +279,9 @@ async function init(){
     renderer.shallow.bindDepletion(log.depleted,(id,seconds)=>log.deplete(id,seconds));
     controls.setLandscape(log.landscape);
     if(location.hash==='#credits')location.hash='game';
-    shore=new ShoreCatch(view,renderer.shallow,log,point=>renderer.project(point),startGuide);
+    shore=new ShoreCatch(view,renderer.shallow,log,point=>renderer.project(point),startGuide,()=>{
+      release();controls.release();keys.clear();guideUntil=-1;
+    });
     ready=true;
     installDiveEntry(()=>{useSound();wake();});
     syncSound();

@@ -32,6 +32,8 @@ export class ShoreCatch {
     return ring;
   });
   private readonly rank=document.querySelector<HTMLButtonElement>('#dive-rank')!;
+  private readonly rankLabel=this.rank.querySelector('span')!;
+  private readonly rankHint=this.rank.querySelector('small')!;
   private readonly panel=document.querySelector<HTMLElement>('#skill-panel')!;
   private readonly bag=document.querySelector<HTMLElement>('#catch-bag')!;
   private pressedTarget?: string;
@@ -47,7 +49,8 @@ export class ShoreCatch {
 
   constructor(private readonly view: View, private readonly life: ShallowLife,
     private readonly log: CatchLog, private readonly project: (point: Point) => Point,
-    private readonly gesture: (direction: 'down' | 'up') => void) {
+    private readonly gesture: (direction: 'down' | 'up') => void,
+    private readonly stopSwimming:()=>void) {
     this.hint = this.log.guideSeen ? 'seen' : 'down';
     this.life.reset(this.log.ids);
     this.rank.addEventListener('click',()=>this.showSkills(this.panel.hasAttribute('hidden')));
@@ -107,7 +110,10 @@ export class ShoreCatch {
   private showSkills(open:boolean) {
     this.panel.hidden=!open;
     this.rank.setAttribute('aria-expanded',String(open));
-    if(open){this.paintSkills('close');}
+    if(open){
+      this.stopSwimming();
+      this.paintSkills('close');
+    }
   }
 
   get skillsOpen(){return !this.panel.hasAttribute('hidden');}
@@ -239,8 +245,12 @@ export class ShoreCatch {
       && t>=this.nextAt) this.newTask(t);
     this.strip.hidden=!(nearShore||under);
     this.rank.hidden=!surfaced;
-    const rankText='Lv.'+this.log.level+' '+titleAt(this.log.level)+(this.log.availablePoints?' ＋':'');
-    if(this.rank.textContent!==rankText)this.rank.textContent=rankText;
+    const rankText='Lv.'+this.log.level+' '+titleAt(this.log.level);
+    if(this.rankLabel.textContent!==rankText)this.rankLabel.textContent=rankText;
+    const hasPoints=this.log.availablePoints>0;
+    const accessibleRank=rankText+'，潜水技能'+(hasPoints?'，可加点':'');
+    if(this.rank.getAttribute('aria-label')!==accessibleRank)this.rank.setAttribute('aria-label',accessibleRank);
+    this.rankHint.hidden=!hasPoints;
     if(!surfaced&&!this.panel.hidden)this.showSkills(false);
     if(this.view.pos[1]<shallowSite.waterline-.52&&!this.submersed){
       this.submersed=true;

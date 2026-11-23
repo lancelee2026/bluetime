@@ -175,4 +175,23 @@ assert.equal(sprint.active,true);
 hold(.50,1);
 assert.equal(sprint.active,false);
 assert(sprint.boost>0,'speed decays instead of dropping immediately');
+for(const rank of [1,4]){
+  const diver=new Sprint();
+  let seconds=0;
+  while(diver.state!=='cooldown'&&seconds<11){
+    diver.update(.01,1,rank);
+    seconds+=.01;
+  }
+  assert(Math.abs(seconds-(6+.75*rank+.15))<.03);
+  diver.update(.01,1,0); // A skill change during recovery must preserve the current bar.
+  const first=diver.remaining;
+  diver.update(.01,1,4);
+  assert(first>0&&diver.remaining>first&&diver.remaining<.02);
+  for(let i=0;i<405;i++)diver.update(.01,1,rank);
+  assert.equal(diver.state,'recenter');
+  assert.equal(diver.remaining,1);
+  diver.release(); // The release may happen between two render frames.
+  for(let i=0;i<16;i++)diver.update(.01,1,rank);
+  assert.equal(diver.state,'sprint');
+}
 console.log('PASS level tiers, legacy migration, bag settlement, skill budget, unlocks, sprint hysteresis and cooldown');

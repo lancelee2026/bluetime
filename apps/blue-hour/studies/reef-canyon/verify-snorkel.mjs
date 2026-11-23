@@ -75,13 +75,21 @@ try{
   assert.equal(await page.getByRole('dialog').count(),0,'surfacing must not open a results screen');
   await page.locator('#dive-summary').getByText('带回',{exact:false}).waitFor();
   await page.screenshot({path:resolve(evidence,'same-shore-surface.png')});
-  await page.locator('#dive-rank').tap();
+  const rank=page.getByRole('button',{name:/浅湾潜者.*潜水技能/});
+  assert.equal(await rank.getAttribute('aria-expanded'),'false');
+  await rank.getByText('可加点').waitFor();
+  await rank.tap();
+  assert.equal(await rank.getAttribute('aria-expanded'),'true');
   await page.getByRole('button',{name:'提升速度'}).tap();
   await page.waitForFunction(()=>window.savedShore?.ranks?.speed===1);
   await page.screenshot({path:resolve(evidence,'skill-points.png')});
   await page.getByRole('button',{name:'重置加点'}).tap();
   await page.waitForFunction(()=>window.savedShore?.ranks?.speed===0);
+  await page.getByRole('button',{name:'提升耐力'}).tap();
+  await page.waitForFunction(()=>window.savedShore?.ranks?.endurance===1);
+  await rank.getByText('可加点').waitFor({state:'hidden'});
   await page.getByRole('button',{name:'关闭',exact:true}).tap();
+  assert.equal(await rank.getAttribute('aria-expanded'),'false');
 
   // Keep moving from the shallows into the existing reef and wreck bay.
   await look(192,254,546);
@@ -103,6 +111,28 @@ try{
     maxStep=Math.max(maxStep,Math.hypot(...b.map((n,j)=>n-a[j])));
   }
   assert(maxStep<.35,'the real camera crosses no position discontinuity');
+
+  // Use the touch pad after a real skill spend. Keep it at the edge through
+  // exhaustion, then re-center without lifting a finger and push again.
+  const pad=page.locator('#swim-pad');
+  const box=await pad.boundingBox();
+  const cx=box.x+box.width/2,cy=box.y+box.height/2;
+  const edge=cx+box.width*.44;
+  const waitSprint=state=>page.waitForFunction(state=>document.querySelector('#swim-pad').dataset.sprintState===state,state,{timeout:18000});
+  await touchAt('touchStart',cx,cy);
+  try{
+    await touchAt('touchMove',edge,cy);
+    await waitSprint('sprint');
+    const timeStarted=Number(await page.locator('body').getAttribute('data-simulation-time'));
+    await waitSprint('cooldown');
+    const timeExhausted=Number(await page.locator('body').getAttribute('data-simulation-time'));
+    assert(timeExhausted-timeStarted>6.4&&timeExhausted-timeStarted<7.1);
+    await waitSprint('recenter');
+    await pad.getByText('松杆再推').waitFor();
+    await touchAt('touchMove',cx,cy);
+    await touchAt('touchMove',edge,cy);
+    await waitSprint('sprint');
+  }finally{await touchAt('touchEnd',edge,cy);}
   assert.deepEqual(errors,[]);
   console.log(JSON.stringify({pass:true,maxStep,frames:history.length,
     checks:['host safe area','first arrow','hands-free capture','completion and automatic task hand-off','surface and wreck without teleport or modal','visible wildlife below water']},null,2));

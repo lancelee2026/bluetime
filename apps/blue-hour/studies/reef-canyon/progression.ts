@@ -36,18 +36,28 @@ export class Sprint {
   boost=0;
   private hold=0;
   private cooldown=0;
+  private cooldownDuration=0;
   private recovery=0;
   private armed=true;
 
+  get state(){
+    if(this.active)return 'sprint';
+    if(this.cooldown>0)return 'cooldown';
+    return this.armed?'ready':'recenter';
+  }
+
+  release(){
+    this.active=false;
+    this.armed=true;
+    this.hold=0;
+  }
+
   update(dt:number,pressure:number,endurance:number) {
     const duration=6+.75*endurance;
-    if(pressure<.85){
-      this.active=false;
-      this.armed=true;
-    }
+    if(pressure<.85)this.release();
     if(this.cooldown>0){
       this.cooldown=Math.max(0,this.cooldown-dt);
-      this.remaining=1-this.cooldown/(4-.4*endurance);
+      this.remaining=1-this.cooldown/this.cooldownDuration;
     }
     this.hold=this.armed&&this.cooldown===0&&pressure>=.96?this.hold+dt:0;
     if(this.hold>=.15&&this.remaining>=.12)this.active=true;
@@ -58,7 +68,7 @@ export class Sprint {
         this.active=false;
         this.armed=false;
         this.hold=0;
-        this.cooldown=4-.4*endurance;
+        this.cooldown=this.cooldownDuration=4-.4*endurance;
       }
     }else{
       this.recovery=Math.max(0,this.recovery-dt);
