@@ -3,6 +3,7 @@ import { shallowSite } from './open-water';
 import type { ShallowLife, Sighting } from './shallow-life';
 import { CatchLog, catchKinds, countCatches, names, taskList, type CatchKind, type Task } from './catch-log';
 
+import {skillIcons} from './skill-icons';
 import {rankCap,requiredLevel,skills,thresholds,titleAt,type Skill} from './progression';
 
 const skillLabels:Record<Skill,string>={speed:'速度',endurance:'耐力',precision:'精准度',familiarity:'熟练度'};
@@ -132,7 +133,8 @@ export class ShoreCatch {
     this.panel.innerHTML='<header><strong>'+titleAt(level)+' · Lv.'+level+'</strong>'
       +'<button type="button" data-action="close" aria-label="关闭">×</button></header>'
       +'<p>'+total+'　·　口袋 '+capacity+'　·　技能点 '+availablePoints+'</p>'
-      +skills.map(skill=>'<div class="skill-row"><span>'+skillLabels[skill]+' <small>'+skillHints[skill]+'</small></span>'
+      +skills.map(skill=>'<div class="skill-row"><span class="skill-caption">'+skillIcons[skill]+'<span>'+skillLabels[skill]
+        +' <small>'+skillHints[skill]+'</small></span></span>'
         +'<button type="button" data-action="'+skill+'" aria-label="提升'+skillLabels[skill]+'"'
         +(availablePoints===0||ranks[skill]>=rankCap(level)?' disabled':'')+'>'+ranks[skill]+' / '+rankCap(level)+'　+</button></div>').join('')
       +'<button type="button" data-action="reset"'+(skills.some(key=>ranks[key]>0)?'':' disabled')+'>重置加点</button>';

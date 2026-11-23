@@ -1,5 +1,6 @@
 import * as T from 'three';
 import type * as TT from '../../node_modules/@types/three/index';
+import type { CucumberPose } from './cucumber-pose';
 import type { ShallowLife } from './shallow-life';
 import { shallowSite } from './open-water';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -7,6 +8,7 @@ import { movingVolumes, rockField, sandFloor, steerAboveReef, swimmerExtent, swi
 import { tileSize, type HabitatPlant } from './open-water';
 
 type BottomAnimal='scallop'|'cucumber';
+type ShellCatch='star'|'conch';
 type FloorLife=BottomAnimal|'star'|'conch';
 type Model={material:TT.MeshStandardMaterial;geometry:TT.BufferGeometry};
 const kinds: FloorLife[] = ['star', 'conch', 'scallop', 'cucumber'];
@@ -84,6 +86,7 @@ export class SeaLife {
       private readonly conch: Model,
       private readonly star: Model,
       private readonly bottom: Record<BottomAnimal, TT.BufferGeometry>,
+      private readonly poseCucumber: CucumberPose,
       tang:Model, butterfly:Model, school:Model, fishDepth:TT.MeshDepthMaterial, schoolDepth:TT.MeshDepthMaterial) {
     // The scan's crown conch opens upward in asset coordinates. Roll about its
     // long axis so the aperture faces the sand and the lip remains visible from the side.
@@ -93,6 +96,7 @@ export class SeaLife {
     for(const shell of [conch.geometry,bottom.scallop]){
       shell.computeBoundingBox();
       shell.translate(0,-shell.boundingBox!.min.y,0);
+      shell.computeBoundingBox();
     }
     for (let i=0;i<2;i++) {
       const geometry=i===0?dolphin.geometry:dolphin.geometry.clone();
@@ -136,7 +140,7 @@ export class SeaLife {
   }
 
   bottomForTile(tx: number,tz: number, plants: HabitatPlant[],
-    registerStar:(slot:number,point:[number,number,number],show:(visible:boolean)=>void)=>void) {
+    registerShell:(kind:ShellCatch,slot:number,point:[number,number,number],show:(visible:boolean)=>void)=>void) {
     const objects=routeFinds.filter(([,x,z])=>Math.floor(x/tileSize)===tx&&Math.floor(z/tileSize)===tz);
     const meadows=plants.filter(plant=>plant.kind==='seagrass');
     // Each habitat has a pair of grass patches. Place one animal beside the pair.
@@ -148,46 +152,56 @@ export class SeaLife {
       if(objects.some(([,ax,az])=>(ax-x)**2+(az-z)**2<2.25))continue;
       objects.push([kinds[(index+Math.abs(tx+tz)*3)%kinds.length],x,z,.58+hash(tx-11,tz+j*7)*.44,turn]);
     }
-    const parts:TT.BufferGeometry[]=[], shells:TT.BufferGeometry[]=[];
-    const stars:{matrix:TT.Matrix4;center:[number,number,number];slot:number}[]=[];
+    const parts:TT.BufferGeometry[]=[];
+    type Shell = {matrix:TT.Matrix4;center:[number,number,number];slot:number};
+    const shells:Record<ShellCatch,Shell[]>={star:[],conch:[]};
+    const conchCenter=this.conch.geometry.boundingBox!.getCenter(new T.Vector3());
     for(const [slot,[kind,x,z,scale,turn]] of objects.entries()){
       const shoreDistance=Math.hypot(x-shallowSite.x,z-shallowSite.z);
       if(shoreDistance<6.3||(kind==='scallop'&&shoreDistance<16))continue;
       const y=sandFloor(x,z);
       if(rockField(x,y+.25,z)<.42)continue;
-      this.groundNormal.set(sandFloor(x-.25,z)-sandFloor(x+.25,z),.5,sandFloor(x,z-.25)-sandFloor(x,z+.25)).normalize();
-      this.pose.position.set(x,y-(kind==='cucumber'?.029:kind==='conch'?.008:.012),z);
       this.pose.scale.setScalar(scale*(kind==='conch'?3.9:1));
-      this.pose.quaternion.setFromUnitVectors(this.up,this.groundNormal)
-        .multiply(this.rotation.setFromAxisAngle(this.up,turn));
+      if(kind==='cucumber')this.poseCucumber(this.pose,x,z,scale,turn);
+      else{
+        this.groundNormal.set(sandFloor(x-.25,z)-sandFloor(x+.25,z),.5,sandFloor(x,z-.25)-sandFloor(x,z+.25)).normalize();
+        this.pose.position.set(x,y-(kind==='conch'?.008:.012),z);
+        this.pose.quaternion.setFromUnitVectors(this.up,this.groundNormal)
+          .multiply(this.rotation.setFromAxisAngle(this.up,turn));
+      }
       this.pose.updateMatrix();
-      if(kind==='conch')shells.push(this.conch.geometry.clone().applyMatrix4(this.pose.matrix));
-      else if(kind==='star')stars.push({matrix:this.pose.matrix.clone(),center:[x,y+.05,z],slot});
-      else parts.push(this.bottom[kind].clone().applyMatrix4(this.pose.matrix));
+      if(kind==='conch'||kind==='star'){
+        const matrix=this.pose.matrix.clone();
+        const center:[number,number,number]=kind==='conch'
+          ?conchCenter.clone().applyMatrix4(matrix).toArray():[x,y+.05,z];
+        shells[kind].push({matrix,center,slot});
+      }else parts.push(this.bottom[kind].clone().applyMatrix4(this.pose.matrix));
     }
     const result:TT.Mesh[]=[];
-    if(stars.length){
-      const mesh=new T.InstancedMesh(this.star.geometry,this.star.material,stars.length);
+    for(const kind of ['star','conch'] as const){
+      const items=shells[kind];
+      if(!items.length)continue;
+      const model=this[kind];
+      const mesh=new T.InstancedMesh(model.geometry,model.material,items.length);
       const hidden=new T.Matrix4().makeScale(0,0,0);
-      mesh.name='seabed-star';
+      mesh.name='seabed-'+kind;
       mesh.castShadow=mesh.receiveShadow=true;
-      stars.forEach(({matrix,center,slot},index)=>{
-        mesh.setMatrixAt(index,matrix);
-        registerStar(slot,center,visible=>{
+      items.forEach(({matrix},index)=>mesh.setMatrixAt(index,matrix));
+      mesh.computeBoundingBox();
+      mesh.computeBoundingSphere();
+      items.forEach(({matrix,center,slot},index)=>{
+        registerShell(kind,slot,center,visible=>{
           mesh.setMatrixAt(index,visible?matrix:hidden);
           mesh.instanceMatrix.needsUpdate=true;
         });
       });
-      mesh.computeBoundingBox();
-      mesh.computeBoundingSphere();
       result.push(mesh);
     }
-    for(const [pieces,material,name] of [[parts,this.bottomMaterial,'seabed-shells'],[shells,this.conch.material,'seabed-conch']] as const){
-      if(!pieces.length)continue;
-      const g=mergeGeometries(pieces)!;
-      pieces.forEach(p=>p.dispose());
-      const mesh=new T.Mesh(g,material);
-      mesh.name=name;
+    if(parts.length){
+      const g=mergeGeometries(parts)!;
+      parts.forEach(p=>p.dispose());
+      const mesh=new T.Mesh(g,this.bottomMaterial);
+      mesh.name='seabed-shells';
       mesh.receiveShadow=true;
       mesh.castShadow=true;
       result.push(mesh);

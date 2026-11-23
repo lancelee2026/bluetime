@@ -18,7 +18,7 @@ globalThis.localStorage = {
 
 const log = new CatchLog();
 await log.load();
-assert.equal(taskList.length, 11);
+assert.equal(taskList.length, 12);
 assert.equal(log.task, 'mixed');
 const first = log.finishDive(['c1','c1','bad-id']);
 assert.equal(first.gained,20);
@@ -195,3 +195,38 @@ for(const rank of [1,4]){
   assert.equal(diver.state,'sprint');
 }
 console.log('PASS level tiers, legacy migration, bag settlement, skill budget, unlocks, sprint hysteresis and cooldown');
+
+await veteran.checkpoint(view);
+const existing=JSON.parse(storage.get(keys[0]));
+existing.version=2;
+delete existing.bag;
+delete existing.divePoints;
+delete existing.totals.conch;
+existing.score=94;
+storage.set(keys[0],JSON.stringify(existing));
+const beforeConch=new CatchLog();
+await beforeConch.load();
+assert.equal(beforeConch.level,2);
+assert.equal(beforeConch.taskAvailable('conch'),false);
+assert.equal(beforeConch.land({id:'n:0:0:1',kind:'conch'},false,0),undefined);
+existing.score=95;
+storage.set(keys[0],JSON.stringify(existing));
+const conch=new CatchLog();
+await conch.load();
+assert.equal(conch.taskAvailable('conch'),true);
+assert.equal(conch.bagSize,0);
+conch.chooseTask('conch');
+for(let i=0;i<5;i++){
+  const id='n:0:'+i+':1';
+  const report=conch.land({id,kind:'conch'},true,0);
+  assert.equal(report.gained,i===4?94:9);
+  assert.equal(report.task,i===4);
+  assert(conch.depleted[id]>Date.now()+700000);
+}
+assert.deepEqual(conch.unload(),{count:5,points:130});
+await conch.checkpoint(view);
+const reopenedConch=new CatchLog();
+await reopenedConch.load();
+assert.equal(reopenedConch.taskCounts('conch').conch,5);
+assert.equal(reopenedConch.score,225);
+assert.equal(reopenedConch.bagSize,0);

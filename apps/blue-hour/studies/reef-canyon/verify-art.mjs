@@ -1079,7 +1079,12 @@ try{
       assert(id,'a shallow specimen is reachable: '+kind);
       await page.waitForFunction(id=>document.body.dataset.lastCaught===id,id,{timeout:9000});
     }
+    const conch=await page.evaluate(()=>window.__aimForHarvest('conch',0));
+    assert(conch?.startsWith('n:'),'existing conch instances have stable catch IDs');
+    await page.waitForFunction(id=>document.body.dataset.lastCaught===id,conch);
     const profile=await page.evaluate(()=>JSON.parse(localStorage.getItem('blue-hour.snorkel.v1')));
+    assert.equal(profile.totals.conch,1);
+    assert(profile.depleted[conch]>Date.now()+700000);
     assert(['cucumber','urchin','abalone','anemone','coral','star'].every(kind=>profile.totals[kind]===1));
     assert(Object.values(profile.depleted).filter(until=>until>Date.now()+680000).length>=6);
     await page.waitForTimeout(1650);

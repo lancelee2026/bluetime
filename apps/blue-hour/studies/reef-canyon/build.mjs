@@ -72,11 +72,12 @@ const scriptPath=compact?'reef.js':'assets/study.js';
 const stylesheetPath=scriptPath.replace(/\.js$/,'.css');
 const threeLicense=await readFile(resolve(app,'node_modules/three/LICENSE'),'utf8');
 const coldSmokeLicense=await readFile(resolve(here,'third-party/cold-smoke-LICENSE.md'),'utf8');
+const lucideLicense=await readFile(resolve(here,'third-party/lucide-LICENSE.txt'),'utf8');
 const inflateLicense=compact?await readFile(resolve(app,'../../node_modules/fflate/LICENSE'),'utf8'):'';
 await build({
   entryPoints:[resolve(here,'main.ts')],bundle:true,minify:true,target:['chrome61'],
   format:'iife',outfile:resolve(out,scriptPath),legalComments:'none',
-  banner:{js:'/* '+threeLicense+'\n'+coldSmokeLicense+'\n'+inflateLicense+' */'},
+  banner:{js:'/* '+threeLicense+'\n'+coldSmokeLicense+'\n'+inflateLicense+'\n'+lucideLicense+' */'},
   define:{
     REEF_TEXTURE_ASSETS:JSON.stringify(textureAssets),
     REEF_CROP_KELP_ATLAS:JSON.stringify(compact),
@@ -105,6 +106,7 @@ attributions.push(
   'Calm ocean waves — SamsterBirdies\nhttps://freesound.org/people/SamsterBirdies/sounds/578524/\nhttps://creativecommons.org/publicdomain/zero/1.0/\nEdited to a crossfaded loop, mono MP3.',
   'Seagull — AlienXXX\nhttps://freesound.org/people/AlienXXX/sounds/798340/\nhttps://creativecommons.org/publicdomain/zero/1.0/\nTrimmed to a short fly-by, mono MP3.',
 );
+attributions.push('技能图标 — Lucide Contributors\nhttps://lucide.dev/\nISC License');
 const escape=value=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const html=(await readFile(resolve(here,'index.html'),'utf8'))
   .replace('./assets/study.js','./'+scriptPath+(compact?'':'?v='+version))

@@ -4,6 +4,7 @@ import type { View } from './engine';
 import { hash, sectorPlants, shallowSite, tileSize } from './open-water';
 import { blocksCaptureView, floorAt, rockField, meshClearance } from './landscape';
 import { rigCrab, rigScallop, scallopValves } from './shore-models';
+import type { CucumberPose } from './cucumber-pose';
 import { Sediment } from './sediment';
 import { catchCodes, names, type Catch, type CatchKind } from './catch-log';
 
@@ -108,6 +109,18 @@ export class ShallowLife {
   bindDepletion(depleted:Record<string,number>,persist:(id:string,seconds:number)=>void){
     this.depleted=depleted;
     this.persistDepletion=persist;
+    const now=Date.now();
+    for(const tile of this.specimens.values())
+      for(const specimen of tile)this.syncSpecimen(specimen,now);
+  }
+
+  private syncSpecimen(specimen:Specimen,now:number){
+    const visible=!this.absent(specimen.id,now);
+    if(visible!==specimen.visible){
+      specimen.visible=visible;
+      specimen.show(visible);
+    }
+    return visible;
   }
 
   register(id:string,kind:CatchKind,point:Point,show:Specimen['show']){
@@ -115,6 +128,7 @@ export class ShallowLife {
     const tile=this.specimens.get(key)??new Set<Specimen>();
     this.specimens.set(key,tile);
     const specimen={id,kind,point,show,visible:true};
+    this.syncSpecimen(specimen,Date.now());
     tile.add(specimen);
     return ()=>{
       tile.delete(specimen);
@@ -144,7 +158,7 @@ export class ShallowLife {
 
   constructor(scene: TT.Object3D, crab: TT.BufferGeometry, crabMaterial: TT.MeshStandardMaterial,
     shell: TT.BufferGeometry, shellMaterial: TT.Material, mantleMaterial: TT.Material,
-    private readonly sediment: Sediment, makeSpecimen: () => TT.Mesh) {
+    private readonly sediment: Sediment, makeSpecimen: () => TT.Mesh, private readonly poseCucumber:CucumberPose) {
     scene.add(this.group);
     const valve = scallopValves(shell);
     const ligament = new T.CapsuleGeometry(.012, .12, 4, 10);
@@ -182,7 +196,14 @@ export class ShallowLife {
     const animal=this.stock[kind].pop()??this.createAnimal(kind);
     const {group,origin}=animal;
     animal.id=id;
-    animal.origin.set(x,floorAt(x,z),z);
+    if(kind==='cucumber'){
+      this.poseCucumber(group,x,z,size,yaw);
+      origin.copy(group.position);
+    }else{
+      origin.set(x,floorAt(x,z),z);
+      group.position.copy(origin);
+      group.rotation.set(0,yaw,0);
+    }
     animal.from.copy(origin);
     animal.to.copy(origin);
     animal.restYaw=animal.moveYaw=animal.baseYaw=yaw;
@@ -201,8 +222,6 @@ export class ShallowLife {
     animal.collectedAt=undefined;
     animal.appearingAt=undefined;
     animal.leaveAt=time+(id==='c1'?11:2.2+Math.random()*4.4);
-    group.position.copy(origin);
-    group.rotation.set(0,yaw,0);
     group.scale.setScalar(size);
     group.visible=!animal.collected;
     animal.stride?.(0,0,1);
@@ -284,7 +303,7 @@ export class ShallowLife {
       animal.group.visible = !animal.collected && animal.appearingAt === undefined;
       if(time===undefined || wasCollected){
         animal.group.position.copy(animal.origin);
-        animal.group.rotation.y = animal.restYaw;
+        if(animal.kind!=='cucumber')animal.group.rotation.y=animal.restYaw;
         animal.start = animal.until = -9;
         animal.stride?.(0, 0, 1);
         animal.shell?.(0, .018);
@@ -326,8 +345,7 @@ export class ShallowLife {
     }
     for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){
       for(const specimen of this.specimens.get((cx+dx)+':'+(cz+dz))??[]){
-        const visible=!this.absent(specimen.id,now);
-        if(visible!==specimen.visible){specimen.visible=visible;specimen.show(visible);}
+        const visible=this.syncSpecimen(specimen,now);
         if(!under||!visible)continue;
         const [px,py,pz]=specimen.point;
         const distance=Math.hypot(px-x,py-y,pz-z);
@@ -408,7 +426,7 @@ export class ShallowLife {
         : 0;
       const landing=animal.landing;
       const sink=landing?T.MathUtils.smoothstep(time,landing.at,landing.at+.82):1;
-      p.y=floorAt(p.x,p.z)+lift+(landing?.lift??0)*(1-sink)-dig*.34;
+      if(animal.kind!=='cucumber')p.y=floorAt(p.x,p.z)+lift+(landing?.lift??0)*(1-sink)-dig*.34;
       if(sink===1)animal.landing=undefined;
       if (moving) {
         const turn=Math.atan2(Math.sin(animal.moveYaw-animal.baseYaw),Math.cos(animal.moveYaw-animal.baseYaw));

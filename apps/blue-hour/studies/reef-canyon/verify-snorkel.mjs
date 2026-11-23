@@ -80,6 +80,7 @@ try{
   await rank.getByText('可加点').waitFor();
   await rank.tap();
   assert.equal(await rank.getAttribute('aria-expanded'),'true');
+  assert.equal(await page.locator('#skill-panel .skill-caption svg:visible').count(),4);
   await page.getByRole('button',{name:'提升速度'}).tap();
   await page.waitForFunction(()=>window.savedShore?.ranks?.speed===1);
   await page.screenshot({path:resolve(evidence,'skill-points.png')});

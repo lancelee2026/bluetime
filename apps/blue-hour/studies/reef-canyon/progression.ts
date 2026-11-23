@@ -23,7 +23,7 @@ export const capacityAt = (level:number) => {
   return 8+2*levels.filter(n=>n<=level).length;
 };
 export const unlocks:Record<CatchKind,number> = {
-  crab:1,scallop:1,star:2,cucumber:2,urchin:3,abalone:3,coral:4,anemone:4,fish:5,jelly:5,
+  crab:1,scallop:1,star:2,cucumber:2,urchin:3,abalone:3,coral:4,anemone:4,fish:5,jelly:5,conch:3,
 };
 export function requiredLevel({kind,id}:Catch) {
   if(kind==='fish'&&id.startsWith('f:')) return Number(id.split(':')[3])>=40?11:8;

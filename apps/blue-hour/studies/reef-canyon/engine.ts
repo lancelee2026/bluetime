@@ -10,6 +10,7 @@ import {coldSmokeTextures} from './cold-smoke-materials';
 import {terrain,centerAt,sandFloor,rockField,movingVolumes,decorVolumes,steerAboveReef,swimmerExtent,swimmerBelowSurface} from './landscape';
 import {kelpGeometry,meadowGeometry} from './ecology';
 import {SeaLife, reefFishStroke, shoalStroke} from './sea-life';
+import {cucumberPose} from './cucumber-pose';
 import {dolphinModel,conchModel} from './wildlife-assets';
 import {auditedModels} from './audited-models';
 import {decodeAuditedGeometry,type PackedModel} from './audit-mesh';
@@ -136,12 +137,13 @@ export class CanyonRenderer{
   const liveShell=decodeAuditedGeometry(auditedModels.scallop);
   const bottom={scallop:decodeAuditedGeometry(auditedModels.scallop),
     cucumber:decodeAuditedGeometry(auditedModels.cucumber)};
+  const poseCucumber=cucumberPose(bottom.cucumber);
   const tang=decodeAuditedGeometry(auditedModels.tang),butterfly=decodeAuditedGeometry(auditedModels.butterfly);
   const herring=decodeAuditedGeometry(auditedModels.herring);
   this.geometries.push(...Object.values(bottom),star,tang,butterfly,herring);
   this.life=new SeaLife(this.underwaterScene,bottomMat,
     {material:dolphinMat,geometry:this.art(dolphinModel)},
-    {material:conchMat,geometry:this.art(conchModel)},{material:starMat,geometry:star},bottom,
+    {material:conchMat,geometry:this.art(conchModel)},{material:starMat,geometry:star},bottom,poseCucumber,
     {material:tangMat,geometry:tang},{material:butterflyMat,geometry:butterfly},{material:schoolMat,geometry:herring},
     this.depthMaterial(reefFishStroke,false),this.depthMaterial(shoalStroke,false));
   const urchinMat=this.material(0xf5c0a9,.73),abaloneMat=this.material(0xffffff,.65),eelMat=this.material(0xffffff,.44);
@@ -164,10 +166,9 @@ export class CanyonRenderer{
   const crabMaterial=this.material(0xffffff,.61);
   this.shallow=new ShallowLife(this.underwaterScene,crab,crabMaterial,liveShell,bottomMat,this.material(0xb29471,.66),this.sediment,()=>{
    const mesh=new T.Mesh(bottom.cucumber,bottomMat);
-   mesh.position.y=-.022;
    mesh.castShadow=mesh.receiveShadow=true;
    return mesh;
-  });
+  },poseCucumber);
   const registerReef=(id:string,kind:'coral'|'abalone'|'anemone'|'urchin',mesh:TT.Mesh,normal:TT.Vector3)=>{
    const reach=kind==='coral'?.23:kind==='anemone'?.16:.10;
    const center=mesh.position.clone().addScaledVector(normal,reach);
@@ -514,8 +515,9 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
     const lod={near:high.mesh,far:low.mesh,bounds:high.bounds,grass:kind==='seagrass'};
     lods.push(lod);this.habitatLods.add(lod);
    }
-   const benthicLife=this.life.bottomForTile(tx,tz,plants,(slot,point,show)=>{
-    releases.push(this.shallow.register('t:'+tx+':'+tz+':'+slot,'star',point,show));
+   const benthicLife=this.life.bottomForTile(tx,tz,plants,(kind,slot,point,show)=>{
+    const id=catchCodes[kind]+':'+tx+':'+tz+':'+slot;
+    releases.push(this.shallow.register(id,kind,point,show));
    });
    for(const benthic of benthicLife){
     benthic.geometry.computeBoundingBox();
