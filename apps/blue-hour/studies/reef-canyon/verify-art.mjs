@@ -45,6 +45,7 @@ await mkdir(evidence,{recursive:true});
 const source=await readFile(resolve(here,'main.ts'),'utf8');
 const inspection=`
 import * as T from 'three';
+import {longEscapeChance} from './shallow-life';
 import {auditedModels} from './audited-models';
 import {decodeAuditedGeometry} from './audit-mesh';
 import {turtleArt} from './assets';
@@ -80,6 +81,7 @@ import {surfaceHeight as waveAt} from './surface-view';
   const life=renderer.shallow as any, isCrab=kind==='crab';
   const animal=life.animals.find((item:any)=>item.id===(isCrab?'c1':'s1'));
   const origin=animal.origin, start=t+10;
+  const odds=Array.from({length:12},(_,i)=>longEscapeChance(isCrab,i+1));
   function update(time:number,inFrame=true){
     const p=animal.group.position;
     life.update(time,{pos:[p.x,p.y+1.4,p.z+.72],yaw:0,pitch:0},0,{
@@ -107,12 +109,20 @@ import {surfaceHeight as waveAt} from './surface-view';
     travel=Math.max(travel,Math.hypot(p.x-from.x,p.z-from.z));
     tracking||=life.target?.id===animal.id&&life.target.pursuit===true;
     if(capture&&tracking){
-      view.pos=[p.x,p.y+1.4,p.z+.72];
-      const controller=shore as any, originalProject=controller.project;
-      controller.project=([x,y,z]:[number,number,number])=>
-        Math.hypot(x-p.x,y-p.y-.13,z-p.z)<.14?[0,0,1]:[1.45,0,1];
-      try{shore.update(encounter+elapsed,.05,1.16,0,true,false);}
-      finally{controller.project=originalProject;}
+      const follow=(elapsed:number)=>{
+        const before=animal.group.position;
+        view.pos=[before.x,before.y+1.4,before.z+.72];
+        const controller=shore as any, originalProject=controller.project;
+        controller.project=([x,y,z]:[number,number,number])=>
+          Math.hypot(x-before.x,y-before.y-.13,z-before.z)<.14?[0,0,1]:[1.45,0,1];
+        try{shore.update(encounter+elapsed,.05,1.16,0,true,false);}
+        finally{controller.project=originalProject;}
+      };
+      follow(elapsed);
+      (window as any).__followMovingCatch=(duration:number)=>{
+        for(let step=.05;step<=duration+.001;step+=.05)follow(elapsed+step);
+        return life.lastCaught;
+      };
       return {target:life.target?.id,expected:animal.id};
     }
     if(!isCrab&&elapsed>=5)keptInView||=animal.fleeing&&animal.group.visible&&!animal.collected;
@@ -120,8 +130,35 @@ import {surfaceHeight as waveAt} from './surface-view';
   if(!isCrab)for(let i=121;i<=145;i++)update(encounter+i*.05,false);
   else update(encounter+6.45);
   life.reset([],encounter+8);
-  return {first,second,tracking,keptInView,travel,depthBeforeDig,hidden:!animal.group.visible,
+  return {first,second,tracking,keptInView,travel,depthBeforeDig,odds,hidden:!animal.group.visible,
     seconds:(life.depleted[animal.id]-Date.now())/1000};
+};
+(window as any).__inspectFishCatch=()=>{
+  paused=true;
+  const rr=renderer as any, life=renderer.shallow as any;
+  const id='f1', base=t+20;
+  const run=(seconds:number)=>{
+    const center=rr.fish[0].position;
+    view.pos=[center.x,center.y+1.2,center.z+1.84];
+    renderer.advance(base+seconds,view);
+    const subject=life.fish.find((target:any)=>target.id===id);
+    if(!subject)return life.lastCaught;
+    const controller=shore as any, originalProject=controller.project;
+    controller.project=(point:[number,number,number])=>point===subject.point?[0,0,1]:[1.45,0,1];
+    try{shore.update(base+seconds,.05,1.1,0,true,false);}
+    finally{controller.project=originalProject;}
+    return life.lastCaught;
+  };
+  renderer.advance(base,view);
+  run(0);
+  const offered=life.target?.id;
+  let early;
+  for(let step=1;step<=50;step++){
+    run(step*.05);
+    if(step===35)early=life.lastCaught===id;
+  }
+  renderer.advance(base+2.55,view);
+  return {offered,early,caught:life.lastCaught===id,hidden:!rr.fish[0].visible};
 };
 (window as any).__inspectArt=(kind:string, side:number, close:boolean)=>{
   paused=true;t=3.2;
@@ -768,7 +805,8 @@ let turnTrial:{origin:any;eye:any;heading:number;start:number;path:any}|undefine
       candidates.push(o);
     }
   });
-  candidates.sort((a,b)=>a.geometry.boundingBox.distanceToPoint(subject)-b.geometry.boundingBox.distanceToPoint(subject));
+  const bounds=(o:any)=>o.isInstancedMesh?o.boundingBox:o.geometry.boundingBox;
+  candidates.sort((a,b)=>bounds(a).distanceToPoint(subject)-bounds(b).distanceToPoint(subject));
   if(!candidates.length)throw Error('Missing shadow caster '+name);
   const target=candidates[0];
   const casters=(renderer as any).floorCasters as Set<T.Mesh>;
@@ -985,14 +1023,14 @@ try{
     assert.equal(await toggle.getAttribute('aria-pressed'),'true');
     await toggle.click();
     await page.waitForFunction(()=>document.querySelector('canvas').clientWidth===393);
-    for(const kind of ['cucumber','urchin','abalone','anemone','coral']){
+    for(const kind of ['cucumber','urchin','abalone','anemone','coral','star']){
       const id=await page.evaluate(kind=>window.__aimForHarvest(kind,0),kind);
       assert(id,'a shallow specimen is reachable: '+kind);
       await page.waitForFunction(id=>document.body.dataset.lastCaught===id,id,{timeout:9000});
     }
     const profile=await page.evaluate(()=>JSON.parse(localStorage.getItem('blue-hour.snorkel.v1')));
-    assert(['cucumber','urchin','abalone','anemone','coral'].every(kind=>profile.totals[kind]===1));
-    assert(Object.values(profile.depleted).filter(until=>until>Date.now()+680000).length>=5);
+    assert(['cucumber','urchin','abalone','anemone','coral','star'].every(kind=>profile.totals[kind]===1));
+    assert(Object.values(profile.depleted).filter(until=>until>Date.now()+680000).length>=6);
     await page.waitForTimeout(1650);
     const prior=await position();
     await page.reload();
@@ -1002,6 +1040,9 @@ try{
     for(const kind of ['crab','scallop']){
       const escaped=await page.evaluate(kind=>window.__inspectRepeatedEscape(kind),kind);
       assert(escaped.first&&escaped.second&&escaped.tracking&&escaped.hidden&&escaped.seconds>470,JSON.stringify({kind,escaped}));
+      assert.equal(escaped.odds[0],0);
+      assert.equal(escaped.odds[1],kind==='crab'?.10:.14);
+      assert(escaped.odds[4]>escaped.odds[1]&&escaped.odds[11]<.34);
       if(kind==='scallop')assert(escaped.keptInView&&escaped.travel>4.6,JSON.stringify(escaped));
       else assert(escaped.travel>4&&escaped.depthBeforeDig<.005,JSON.stringify(escaped));
     }
@@ -1016,7 +1057,12 @@ try{
     assert.equal(chase.target,chase.expected);
     const movingCue=page.locator('#catch-cue.pursuit');
     await movingCue.click();
-    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('blue-hour.snorkel.v1')).depleted.s1> Date.now()+290000),true);
+    assert(!(await page.evaluate(()=>JSON.parse(localStorage.getItem('blue-hour.snorkel.v1')).depleted.s1)));
+    assert.notEqual(await page.evaluate(()=>window.__followMovingCatch(.95)),'s1');
+    assert.equal(await page.evaluate(()=>window.__followMovingCatch(1.7)),'s1');
+    const fish=await page.evaluate(()=>window.__inspectFishCatch());
+    assert(fish.offered==='f1'&&!fish.early&&fish.caught&&fish.hidden,JSON.stringify(fish));
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('blue-hour.snorkel.v1')).totals.fish),1);
     assert.deepEqual(errors,[]);
     console.log('Verified persistent dives, visible long escapes, and collecting during pursuit.');
   }else if(args.includes('--octopus-sequence')){

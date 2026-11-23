@@ -5,6 +5,7 @@ import { CatchLog, catchKinds, countCatches, names, taskList, type CatchKind, ty
 
 type Point = [number, number, number];
 type Hint = 'down' | 'up' | 'seen';
+const captureTime=(target:{kind:CatchKind;pursuit?:boolean})=>target.kind==='fish'?2.10:target.pursuit?1.55:.62;
 
 
 export class ShoreCatch {
@@ -17,6 +18,7 @@ export class ShoreCatch {
   private readonly summary = document.querySelector<HTMLElement>('#dive-summary')!;
   private submersed = false;
   private focus?: string;
+  private tracking=false;
   private pressedTarget?: string;
   private time = 0;
   private settled = 0;
@@ -116,6 +118,8 @@ export class ShoreCatch {
   }
 
   private capture(t: number) {
+    const target=this.life.target;
+    if(!target||(target.pursuit&&this.settled<captureTime(target)))return;
     const caught = this.life.collect(t);
     if (!caught) return;
     this.cue.hidden = true;
@@ -170,15 +174,16 @@ export class ShoreCatch {
     const target=this.life.target;
     this.cue.hidden=!target;
     if(target) {
-      if(this.focus!==target.id) {
+      if(this.focus!==target.id||this.tracking!==!!target.pursuit) {
         this.settled=0;
-        this.cue.setAttribute('aria-label',(target.kind==='crab'||target.kind==='scallop'?'捕捞':'采集')+names[target.kind]);
+        this.cue.setAttribute('aria-label',(target.pursuit?'追踪':target.kind==='crab'||target.kind==='scallop'?'捕捞':'采集')+names[target.kind]);
       }
       this.focus=target.id;
+      this.tracking=!!target.pursuit;
       this.cue.classList.toggle('goal',this.countsForTask(target));
       this.cue.classList.toggle('pursuit',!!target.pursuit);
       const [x,y]=target.screen;
-      const dwell=target.pursuit?.90:.62;
+      const dwell=captureTime(target);
       this.settled=!target.settled||(!target.pursuit&&(turning||speed>.39))?0:this.settled+dt;
       this.cue.style.left=50+x*50+'%';
       this.cue.style.top=50-y*50+'%';

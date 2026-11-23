@@ -1,8 +1,6 @@
-export const catchCodes = { crab: 'c', scallop: 's', cucumber: 'h', urchin: 'u', abalone: 'b', anemone: 'a', coral: 'r' } as const;
+export const catchCodes = { crab: 'c', scallop: 's', cucumber: 'h', urchin: 'u', abalone: 'b', anemone: 'a', coral: 'r', star: 't', fish: 'f' } as const;
 export type CatchKind = keyof typeof catchCodes;
 export const catchKinds = Object.keys(catchCodes) as CatchKind[];
-export const fixedKinds = ['cucumber','urchin','abalone','anemone','coral'] as const;
-export type FixedKind = typeof fixedKinds[number];
 export type Catch = { id: string; kind: CatchKind };
 export type CatchCounts = Record<CatchKind, number>;
 
@@ -20,11 +18,11 @@ const tasks = {
 } as const;
 export type Task = keyof typeof tasks;
 export const taskList = Object.keys(tasks) as Task[];
-const emptyCounts = (): CatchCounts => ({ crab:0, scallop:0, cucumber:0, urchin:0, abalone:0, anemone:0, coral:0 });
-export const points: CatchCounts = { crab:20, scallop:10, cucumber:7, urchin:7, abalone:9, anemone:8, coral:7 };
-export const names: Record<CatchKind, string> = { crab:'螃蟹', scallop:'扇贝', cucumber:'海参', urchin:'海胆', abalone:'鲍鱼', anemone:'海葵', coral:'珊瑚' };
+const emptyCounts = (): CatchCounts => ({ crab:0, scallop:0, cucumber:0, urchin:0, abalone:0, anemone:0, coral:0, star:0, fish:0 });
+export const points: CatchCounts = { crab:20, scallop:10, cucumber:7, urchin:7, abalone:9, anemone:8, coral:7, star:8, fish:12 };
+export const names: Record<CatchKind, string> = { crab:'螃蟹', scallop:'扇贝', cucumber:'海参', urchin:'海胆', abalone:'鲍鱼', anemone:'海葵', coral:'珊瑚', star:'海星', fish:'鱼' };
 
-const catches = /^[cshubar](?:[1-9]\d?|:-?\d{1,7}:-?\d{1,7}:\d{1,2})$/;
+const catches = /^[cshubartf](?:[1-9]\d?|:-?\d{1,7}:-?\d{1,7}:\d{1,2})$/;
 const extraLimit = 256;
 const kindOf = (id: string) => catchKinds.find(kind=>catchCodes[kind]===id[0]);
 const reefFoot = ['c2', 'c4', 's1', 's2', 's5', 's6'];

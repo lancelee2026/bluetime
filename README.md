@@ -1,8 +1,8 @@
-# 蓝时 · Blue Hour
+# 海下拾光
 
-《蓝时》最新试玩切片是[海藻花园](apps/blue-hour/studies/reef-canyon/README.md)，包含开放海域自由游动、24 秒巡游、沉船湾、水下实录和水肺气泡。点「浅滩浮潜」，在水面用「任务」切换五种玩法。靠近后松手瞄准，捕捞按钮亮起就可收取。上浮结算积分和成就。沉船湾有章鱼。正式版旧入口、摄影与小红书分享代码保留在 [apps/blue-hour](apps/blue-hour/README.md)。两个入口独立构建。
+《海下拾光》是一个小红书沉浸式潜水游戏。玩家在浅滩、海藻花园、礁谷和沉船湾之间自由游动，追捕螃蟹、扇贝或采集礁壁生物，完成任务后继续探索。
 
-后续开发见 [包体、生态、浮潜与顶部避让计划](apps/blue-hour/docs/NEXT_ITERATION_PLAN.md)。
+**新 Agent 从 [产品与技术快照](apps/blue-hour/architecture.md) 开始。** 快照列出当前交付入口、送审版本、代码定位、构建和验收命令。线上游戏源码在 [apps/blue-hour/studies/reef-canyon/](apps/blue-hour/studies/reef-canyon/)，仓库仍沿用原内部目录名。
 
 ## 重建最新试玩包
 
@@ -16,10 +16,10 @@ node apps/blue-hour/studies/reef-canyon/package-preview.mjs
 
 试玩包及指纹记录生成在 `dist/visual-lab/`。用本地 HTTP 服务打开其中的 `reef-canyon-compact/` 可浏览器试玩。小红书体验以相同包的宿主运行结果为准。
 
-## 构建旧版完整流程
+## 构建早期摄影版
 
 ```sh
 npm run factory:build -- blue-hour
 ```
 
-完整工厂校验使用 `npm run factory:run -- blue-hour`，另需安装 Playwright Chromium。原始美术、许可和制作记录见 [ART_ASSETS.md](apps/blue-hour/docs/ART_ASSETS.md)。历史截图与录屏保存在原工作区，试玩包可从仓库源码重新构建。
+此流程构建早期摄影版。工厂校验使用 `npm run factory:run -- blue-hour`，另需安装 Playwright Chromium。原始美术、许可和制作记录见 [ART_ASSETS.md](apps/blue-hour/docs/ART_ASSETS.md)。历史截图与录屏保存在原工作区，试玩包可从仓库源码重新构建。

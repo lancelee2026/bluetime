@@ -121,7 +121,7 @@ export class CanyonRenderer{
   this.turtleRadius=swimmerExtent(turtleGeometry,0);
   const half=turtleGeometry.boundingBox!.getSize(new T.Vector3()).multiplyScalar(.5).add(new T.Vector3(.20,.46,.25));
   movingVolumes.push({center:this.turtle.position,half,rotation:this.turtle.quaternion});
-  const fm=this.material(0xffffff,.52),fg=this.packed(fishArt);this.clownRadius=swimmerExtent(fg,.23*Math.max(0,-fg.boundingBox!.min.x)**1.3);for(let i=0;i<9;i++){const mesh=new T.Mesh(fg,fm);mesh.scale.setScalar(.43+(i%3)*.10);mesh.receiveShadow=mesh.castShadow=true;mesh.userData.phase=i*1.73;this.fish.push(mesh);this.underwaterScene.add(mesh);const bounds=fg.boundingBox||new T.Box3().setFromBufferAttribute(fg.attributes.position as TT.BufferAttribute),half=bounds.getSize(new T.Vector3()).multiplyScalar(mesh.scale.x*.5).addScalar(.08);movingVolumes.push({center:mesh.position,half,rotation:mesh.quaternion});}this.animateMaterial(fm,fishDeform,null,'fish');for(const fish of this.fish)fish.customDepthMaterial=this.depthMaterial(fishDeform,false);
+  const fm=this.material(0xffffff,.52),fg=this.packed(fishArt);this.clownRadius=swimmerExtent(fg,.23*Math.max(0,-fg.boundingBox!.min.x)**1.3);for(let i=0;i<9;i++){const mesh=new T.Mesh(fg,fm);mesh.scale.setScalar(.43+(i%3)*.10);mesh.receiveShadow=mesh.castShadow=true;mesh.userData.phase=i*1.73;this.fish.push(mesh);this.underwaterScene.add(mesh);const bounds=fg.boundingBox||new T.Box3().setFromBufferAttribute(fg.attributes.position as TT.BufferAttribute),half=bounds.getSize(new T.Vector3()).multiplyScalar(mesh.scale.x*.5).addScalar(.08);movingVolumes.push({center:mesh.position,half,rotation:mesh.quaternion,object:mesh});}this.animateMaterial(fm,fishDeform,null,'fish');for(const fish of this.fish)fish.customDepthMaterial=this.depthMaterial(fishDeform,false);
   const dolphinMat=this.material(0xffffff,.53),conchMat=this.material(0xffffff,.72);
   const starMat=this.material(0xfff7f0,.80),bottomMat=this.material(0xf0e9df,.83),tangMat=this.material(0xffffff,.48);
   tangMat.side=T.DoubleSide;tangMat.alphaTest=.42;
@@ -513,10 +513,14 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
     const lod={near:high.mesh,far:low.mesh,bounds:high.bounds,grass:kind==='seagrass'};
     lods.push(lod);this.habitatLods.add(lod);
    }
-   const benthicLife=this.life.bottomForTile(tx,tz,plants);
+   const benthicLife=this.life.bottomForTile(tx,tz,plants,(slot,point,show)=>{
+    releases.push(this.shallow.register('t:'+tx+':'+tz+':'+slot,'star',point,show));
+   });
    for(const benthic of benthicLife){
     benthic.geometry.computeBoundingBox();
-    group.add(benthic);owned.push(benthic.geometry);
+    group.add(benthic);
+    if(benthic instanceof T.InstancedMesh)instances.push(benthic as TT.InstancedMesh);
+    else owned.push(benthic.geometry);
     this.floorCasters.add(benthic);
    }
    const releaseEels=this.discoveries.addSandBed(tx,tz,group);
@@ -690,8 +694,9 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
   this.gpu.compile(this.scene,this.camera);
  }
  advance(t:number,v:View){
-  this.life.update(t,v.pos[0],v.pos[2],v.yaw,this.quality);
-  this.ocean.update(v.pos[0],v.pos[2]);this.discoveries.update(t,v.pos,this.quality);
+  this.shallow.beginFish();
+  this.life.update(t,v.pos[0],v.pos[2],v.yaw,this.quality,this.shallow);
+  this.ocean.update(v.pos[0],v.pos[2]);this.discoveries.update(t,v.pos,this.quality,this.shallow);
   this.jellies.update(t,v.pos[0],v.pos[1],v.pos[2],this.quality);
   this.anemones.update(v.pos,this.quality);
   this.octopus.update(t,v.pos,this.quality);
@@ -711,13 +716,15 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
    f.position.set(xx,sandFloor(xx,zz)+2.4+(i%3)*.65+Math.sin(t*.7+phase)*.2,zz);
    this.scratch.subVectors(f.position,this.eye.value);
    const d=this.scratch.length();
-   if(d<2.5)f.position.addScaledVector(this.scratch,(2.5-d)/Math.max(d,.001));
+   if(d<2.05)f.position.addScaledVector(this.scratch,(2.05-d)/Math.max(d,.001));
    const yaw=Math.atan2(-Math.cos(tt)*2.21,Math.cos(tt*.73+phase)*.41);
    const radius=this.clownRadius*f.scale.x;
    f.position.y=Math.max(f.position.y,sandFloor(f.position.x,f.position.z)+radius+.05);
    const climb=steerAboveReef(f.position,yaw,radius);
    f.rotation.set(0,yaw,climb);
-   f.visible=swimmerBelowSurface(f.position.y,radius);
+   const id='f'+(i+1);
+   f.visible=this.shallow.fishAvailable(id)&&swimmerBelowSurface(f.position.y,radius);
+   if(f.visible&&d<4)this.shallow.offerFish(id,f.position.x,f.position.y,f.position.z);
   }
  }
  aim(v:View) {
@@ -750,7 +757,8 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
     lod.far.castShadow=!lod.grass||distance<15;
    }
    for(const mesh of this.floorCasters){
-    mesh.castShadow=mesh.geometry.boundingBox!.distanceToPoint(this.camera.position)<19;
+    const bounds=mesh instanceof T.InstancedMesh?(mesh as TT.InstancedMesh).boundingBox:mesh.geometry.boundingBox;
+    mesh.castShadow=bounds!.distanceToPoint(this.camera.position)<19;
    }
    for(const r of this.terrainGroup.children)if(r.userData.reef||r.userData.wreck)
     r.visible=(r.userData.bounds as TT.Box3).distanceToPoint(this.camera.position)<76;

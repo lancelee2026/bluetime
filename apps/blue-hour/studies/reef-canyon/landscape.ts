@@ -52,7 +52,7 @@ function local(p:TT.Vector3,s:Solid,target:TT.Vector3){target.subVectors(p,s.cen
 export function rockField(x:number,y:number,z:number){point.set(x,y,z);let d=1000;for(const s of rocks){local(point,s,axis);const length=axis.length();axis.multiplyScalar(1/Math.max(length,1e-8));d=Math.min(d,(length-radius(axis,s))*Math.min(s.scale.x,s.scale.y,s.scale.z));}return d;}
 const swimObstacles:TT.Box3[]=[];
 const tree=new Octree(),probe=new T.Sphere(new T.Vector3(),.95),triangles:TT.Triangle[]=[],cursor=new T.Vector3(),delta=new T.Vector3();
-export const movingVolumes:{center:TT.Vector3;half:TT.Vector3;yaw?:number;rotation?:TT.Quaternion}[]=[];
+export const movingVolumes:{center:TT.Vector3;half:TT.Vector3;yaw?:number;rotation?:TT.Quaternion;object?:TT.Object3D}[]=[];
 const animalUp=new T.Vector3(0,1,0),animalYaw=new T.Quaternion(),animalInverse=new T.Quaternion();
 export const decorVolumes:{center:TT.Vector3;radius:number}[]=[];
 export function terrain(wreck?:TT.Mesh){const group=new T.Group();movingVolumes.length=decorVolumes.length=0;
@@ -137,6 +137,7 @@ function staticResolve(p:TT.Vector3,r:number){p.y=Math.max(p.y,floorAt(p.x,p.z)+
 }
 function animalResolve(p:TT.Vector3,r:number){
  for(const v of movingVolumes){
+  if(v.object&&!v.object.visible)continue;
   const orientation=v.rotation??animalYaw.setFromAxisAngle(animalUp,v.yaw??0);
   point.subVectors(p,v.center).applyQuaternion(animalInverse.copy(orientation).invert());
   closest.copy(point).clamp(axis.copy(v.half).negate(),v.half);

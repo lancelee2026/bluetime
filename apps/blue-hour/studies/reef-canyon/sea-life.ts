@@ -1,5 +1,6 @@
 import * as T from 'three';
 import type * as TT from '../../node_modules/@types/three/index';
+import type { ShallowLife } from './shallow-life';
 import { shallowSite } from './open-water';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { movingVolumes, rockField, sandFloor, steerAboveReef, swimmerExtent, swimmerBelowSurface } from './landscape';
@@ -72,7 +73,7 @@ export class SeaLife {
   private readonly swimRadii:number[]=[];
   private readonly schoolRadius:number;
   private readonly schoolLeader=new T.Vector3();
-  private readonly schoolSlots: {x:number;z:number;seed:number}[] = [];
+  private readonly schoolSlots: {x:number;z:number;seed:number;id:string}[] = [];
   private schoolCellX = Infinity;
   private schoolCellZ = Infinity;
   private nextSchoolCount = 0;
@@ -129,12 +130,13 @@ export class SeaLife {
       Math.max(-box.min.y,box.max.y)*mesh.scale.y+y,
       Math.max(-box.min.z,box.max.z)*mesh.scale.z+z,
     );
-    const collider={center:mesh.position,half,rotation:mesh.quaternion};
+    const collider={center:mesh.position,half,rotation:mesh.quaternion,object:mesh};
     scene.add(mesh); this.bounds.push(collider); movingVolumes.push(collider);
     this.swimRadii.push(swimmerExtent(mesh.geometry,stroke)*mesh.scale.x);
   }
 
-  bottomForTile(tx: number,tz: number, plants: HabitatPlant[]) {
+  bottomForTile(tx: number,tz: number, plants: HabitatPlant[],
+    registerStar:(slot:number,point:[number,number,number],show:(visible:boolean)=>void)=>void) {
     const objects=routeFinds.filter(([,x,z])=>Math.floor(x/tileSize)===tx&&Math.floor(z/tileSize)===tz);
     const meadows=plants.filter(plant=>plant.kind==='seagrass');
     // Each habitat has a pair of grass patches. Place one animal beside the pair.
@@ -146,8 +148,9 @@ export class SeaLife {
       if(objects.some(([,ax,az])=>(ax-x)**2+(az-z)**2<2.25))continue;
       objects.push([kinds[(index+Math.abs(tx+tz)*3)%kinds.length],x,z,.58+hash(tx-11,tz+j*7)*.44,turn]);
     }
-    const parts:TT.BufferGeometry[]=[], shells:TT.BufferGeometry[]=[], stars:TT.BufferGeometry[]=[];
-    for(const [kind,x,z,scale,turn] of objects){
+    const parts:TT.BufferGeometry[]=[], shells:TT.BufferGeometry[]=[];
+    const stars:{matrix:TT.Matrix4;center:[number,number,number];slot:number}[]=[];
+    for(const [slot,[kind,x,z,scale,turn]] of objects.entries()){
       const shoreDistance=Math.hypot(x-shallowSite.x,z-shallowSite.z);
       if(shoreDistance<6.3||(kind==='scallop'&&shoreDistance<16))continue;
       const y=sandFloor(x,z);
@@ -159,11 +162,27 @@ export class SeaLife {
         .multiply(this.rotation.setFromAxisAngle(this.up,turn));
       this.pose.updateMatrix();
       if(kind==='conch')shells.push(this.conch.geometry.clone().applyMatrix4(this.pose.matrix));
-      else if(kind==='star')stars.push(this.star.geometry.clone().applyMatrix4(this.pose.matrix));
+      else if(kind==='star')stars.push({matrix:this.pose.matrix.clone(),center:[x,y+.05,z],slot});
       else parts.push(this.bottom[kind].clone().applyMatrix4(this.pose.matrix));
     }
     const result:TT.Mesh[]=[];
-    for(const [pieces,material,name] of [[parts,this.bottomMaterial,'seabed-shells'],[shells,this.conch.material,'seabed-conch'],[stars,this.star.material,'seabed-star']] as const){
+    if(stars.length){
+      const mesh=new T.InstancedMesh(this.star.geometry,this.star.material,stars.length);
+      const hidden=new T.Matrix4().makeScale(0,0,0);
+      mesh.name='seabed-star';
+      mesh.castShadow=mesh.receiveShadow=true;
+      stars.forEach(({matrix,center,slot},index)=>{
+        mesh.setMatrixAt(index,matrix);
+        registerStar(slot,center,visible=>{
+          mesh.setMatrixAt(index,visible?matrix:hidden);
+          mesh.instanceMatrix.needsUpdate=true;
+        });
+      });
+      mesh.computeBoundingBox();
+      mesh.computeBoundingSphere();
+      result.push(mesh);
+    }
+    for(const [pieces,material,name] of [[parts,this.bottomMaterial,'seabed-shells'],[shells,this.conch.material,'seabed-conch']] as const){
       if(!pieces.length)continue;
       const g=mergeGeometries(pieces)!;
       pieces.forEach(p=>p.dispose());
@@ -178,7 +197,7 @@ export class SeaLife {
 
   maxSwimmerHeight=-Infinity;
 
-  update(t: number, x: number, z: number, yaw: number, quality: number) {
+  update(t: number, x: number, z: number, yaw: number, quality: number, catches: ShallowLife) {
     this.maxSwimmerHeight=-Infinity;
     this.sightings.dolphins=0;this.sightings.reefFish=0;
     for(const [i,mesh] of this.dolphin.entries()){
@@ -208,7 +227,9 @@ export class SeaLife {
       const yaw=Math.atan2(-2.5*Math.cos(phase),-1.3*Math.sin(phase));
       const climb=steerAboveReef(mesh.position,yaw,this.swimRadii[i+2]);
       mesh.rotation.set(0,yaw,climb+.065*Math.sin(phase));
-      mesh.visible=(x-px)**2+(z-pz)**2<55**2&&swimmerBelowSurface(mesh.position.y,this.swimRadii[i+2]);
+      const id='f'+(20+i);
+      mesh.visible=catches.fishAvailable(id)&&(x-px)**2+(z-pz)**2<55**2&&swimmerBelowSurface(mesh.position.y,this.swimRadii[i+2]);
+      if(mesh.visible&&Math.hypot(x-px,z-pz)<4)catches.offerFish(id,px,mesh.position.y,pz);
       if(mesh.visible)this.maxSwimmerHeight=Math.max(this.maxSwimmerHeight,mesh.position.y+this.swimRadii[i+2]);
       this.sightings.reefFish+=Number(mesh.visible);
     }
@@ -243,7 +264,9 @@ export class SeaLife {
         const pz=leaderZ-Math.sin(heading)*behind+Math.cos(heading)*side;
         const bottom=Math.max(floor,sandFloor(px,pz));
         const waterY=bottom+swimHeight(bottom)+lift+.32*Math.sin(j*2.35+t*1.2);
-        if(!swimmerBelowSurface(waterY,this.schoolRadius))continue;
+        const id=slot.id+j;
+        if(!catches.fishAvailable(id)||!swimmerBelowSurface(waterY,this.schoolRadius))continue;
+        if(Math.hypot(x-px,z-pz)<4)catches.offerFish(id,px,waterY,pz);
         this.maxSwimmerHeight=Math.max(this.maxSwimmerHeight,waterY+this.schoolRadius);
         this.pose.position.set(px,waterY,pz);
         this.pose.rotation.set(0,heading+.12*Math.sin(j*2.9+t*1.7),climb+.055*Math.sin(t*2+j));
@@ -268,7 +291,7 @@ export class SeaLife {
     for(let dz=-2;dz<=2;dz++)for(let dx=-2;dx<=2;dx++){
       const tx=cellX+dx,tz=cellZ+dz,seed=hash(tx+841,tz-612);
       const px=(tx+.26+seed*.48)*schoolSpacing,pz=(tz+.26+hash(tx,tz)*.48)*schoolSpacing;
-      this.schoolSlots.push({x:px,z:pz,seed});
+      this.schoolSlots.push({x:px,z:pz,seed,id:'f:'+tx+':'+tz+':'});
     }
     this.nextSchoolCount=this.schoolSlots.length;
   }

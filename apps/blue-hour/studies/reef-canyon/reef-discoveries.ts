@@ -2,11 +2,12 @@ import * as T from 'three';
 import type * as TT from '../../node_modules/@types/three/index';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { floorAt, rockField, rockSpecs } from './landscape';
+import type { ShallowLife } from './shallow-life';
 import { tileSize } from './open-water';
 
 type ShellKind = 'urchin' | 'abalone' | 'coral';
 type ShellModel = { geometry: TT.BufferGeometry; material: TT.MeshStandardMaterial };
-type Eel = { x: number; y: number; z: number; seed: number; exposed: number; hold: number };
+type Eel = { id:string; x: number; y: number; z: number; seed: number; exposed: number; hold: number };
 const up = new T.Vector3(0,1,0);
 const tau = 2*Math.PI;
 const length = .58;
@@ -150,7 +151,7 @@ export class ReefDiscoveries {
       const y=floorAt(px,pz);
       if(rockField(px,y+.45,pz)<.64)continue;
       const seed=hash(tx+i*29,tz+i*17);
-      bed.push({x:px,y,z:pz,seed,exposed:1,hold:0});
+      bed.push({id:'f:'+tx+':'+tz+':'+(40+i),x:px,y,z:pz,seed,exposed:1,hold:0});
     }
     if(!bed.length)return ()=>{};
     const points:number[]=[],uv:number[]=[],indices:number[]=[];
@@ -176,7 +177,7 @@ export class ReefDiscoveries {
     return ()=>{this.beds.delete(key);openings.dispose();};
   }
 
-  update(t:number,position:[number,number,number],quality:number){
+  update(t:number,position:[number,number,number],quality:number,catches:ShallowLife){
     const restarted=t<this.lastTime;
     const dt=T.MathUtils.clamp(t-this.lastTime,0,.065);
     this.lastTime=t;
@@ -190,7 +191,7 @@ export class ReefDiscoveries {
     for(const bed of this.beds.values())for(const eel of bed){
       const dx=eel.x-position[0],dy=eel.y+.32-position[1],dz=eel.z-position[2];
       const distance=Math.hypot(dx,dy*1.2,dz);
-      if(distance>visibility+2)continue;
+      if(distance>visibility+2||!catches.fishAvailable(eel.id))continue;
       if(restarted){eel.hold=0;eel.exposed=1;}
       const alert=1.84+eel.seed*.52;
       eel.hold=Math.max(0,eel.hold-dt);
@@ -208,6 +209,7 @@ export class ReefDiscoveries {
       this.pose.rotation.set(0,eel.seed*.90+.27,0);
       this.pose.updateMatrix();
       this.eels.setMatrixAt(count++,this.pose.matrix);
+      if(distance<3.6&&eel.exposed>.45)catches.offerFish(eel.id,eel.x,this.pose.position.y+length*size*.8,eel.z);
       this.exposed++;
     }
     this.eels.count=count;
