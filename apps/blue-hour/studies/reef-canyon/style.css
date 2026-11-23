@@ -94,9 +94,14 @@ button:disabled{opacity:.45}
 #secondary-locks{pointer-events:none}
 .target-ring{--lock:0;position:absolute;width:22px;height:22px;border:1px solid #d3eeab;border-radius:50%;opacity:calc(.48 + var(--lock)*.48);transform:translate(-50%,-110%) scale(calc(1 - var(--lock)*.5));box-shadow:0 0 8px #dcee9a40;pointer-events:none}
 .target-ring.pursuit{border-style:dashed}
-#swim-pad:before{content:"";position:absolute;inset:3px;border-radius:50%;background:conic-gradient(#d9ee9ac7 var(--stamina,100%),#bddbc11c 0);mask:radial-gradient(transparent 68%,#000 71%);opacity:.5;pointer-events:none}
+#swim-pad:before{
+  content:"";position:absolute;inset:3px;border-radius:50%;pointer-events:none;
+  --ring-mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3.3px));
+  background:conic-gradient(#e0f4a9 var(--stamina,100%),#bddbc146 0);
+  -webkit-mask:var(--ring-mask);mask:var(--ring-mask);opacity:.64;
+}
 #swim-pad[data-sprint-state=sprint]:before{opacity:1}
-#swim-pad[data-sprint-state=cooldown]:before{background:conic-gradient(#f2cb95bf var(--stamina,0%),#bddbc138 0);opacity:.88}
+#swim-pad[data-sprint-state=cooldown]:before{background:conic-gradient(#ffda9d var(--stamina,0%),#bddbc146 0);opacity:.92}
 #swim-pad[data-sprint-state=recenter]:before{opacity:.86}
 #skill-panel:not([hidden])~#swim-pad{pointer-events:none;opacity:.32}
 .at-entry #dive-rank,.at-entry #catch-bag,.at-entry #secondary-locks,.at-entry #skill-panel{visibility:hidden}
