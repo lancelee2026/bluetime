@@ -33,6 +33,7 @@ let shore: ShoreCatch;
 let t = 0, last = 0, lastDraw = 0, frame = 0, draws = 0;
 let nextCheckpoint=0;
 let ready = false, paused = false, lost = false;
+let scuba=false;
 type TouchAction = 'starting' | 'looking' | 'swimming';
 let pointer: number | null = null;
 let steeringWithPad=false;
@@ -122,7 +123,6 @@ function loop(now:number) {
   }
   pad.classList.toggle('sprint',sprint.active);
   document.body.dataset.sprint=String(sprint.active);
-  renderer.breathEffort=sprint.boost;
   const speed=(view.pos[1]>=surface?1.42:2.13)*(1+.04*log.ranks.speed)*(1+sprint.boost*(3.05/2.13-1));
   const run=thrust*Math.cos(swimPitch);
   view.pos[0]+=(Math.sin(swimYaw)*run+Math.cos(slideYaw)*slide)*dt*speed;
@@ -133,6 +133,10 @@ function loop(now:number) {
   collide(view.pos,previous,surface+.22);
   const travelled=dt?Math.hypot(view.pos[0]-previous[0],view.pos[1]-previous[1],view.pos[2]-previous[2])/dt:0;
   const waveOffset=view.pos[1]-surfaceHeight(view.pos[0],view.pos[2],t);
+  const propulsion=Math.hypot(forward*limit,lateral*limit,vertical);
+  const breathingLoad=Math.min(1,propulsion,travelled/1.25);
+  renderer.breathEffort=breathingLoad*(sprint.active?2:1);
+  scuba=!atEntry()&&waveOffset<(scuba?-.25:-.52);
   const air=clamp((waveOffset+.085)/.19,0,1);
   sound.setMedium(air*air*(3-2*air));
   if(draws%9===0)sound.setCurrent(travelled,Math.max(0,-waveOffset));
@@ -144,7 +148,7 @@ function loop(now:number) {
     nextCheckpoint=now+1500;
     void log.checkpoint(view);
   }
-  renderer.render(view,t,waveOffset<-.52,true);
+  renderer.render(view,t,scuba,true);
   if(t>4&&raw<.5) {
     slow=raw>.075?slow+raw:Math.max(0,slow-.14);
     if(slow>2&&renderer.quality>0){renderer.setQuality(0);slow=0;}

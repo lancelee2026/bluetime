@@ -129,11 +129,13 @@ export class DiverBubbles {
   private queued:BubbleBirth[]=[];
   private queuedIndex=0;
   private previousTime=-1;
-  private nextBreath=0;
+  private cycleLeft=0;
   private effort=0;
   private index=0;
   emitted=0;
   particlesEmitted=0;
+
+  get active(){return this.previousTime>=0;}
 
   constructor(time:{value:number},eye:{value:TT.Vector3},pixelHeight:{value:number},
     private readonly onBreath?:(side:number)=>void){
@@ -194,20 +196,27 @@ export class DiverBubbles {
 
   update(time:number,view:SwimmerView,effort=0){
     const x=view.pos[0],y=view.pos[1],z=view.pos[2];
+    const starting=!this.active;
     const dt=time-this.previousTime;
     const distance=Math.hypot(x-this.previous.x,y-this.previous.y,z-this.previous.z);
     this.previous.set(x,y,z);
     this.previousTime=time;
-    if(dt<0||dt>.55||distance>1.4){
+    if(starting||dt<0||dt>.55||distance>1.4){
       this.clear();
-      this.nextBreath=time+.47;
+      this.effort=0;
+      this.cycleLeft=.18; // Leave room for an inhalation after entering the water.
       return;
     }
     if(dt===0)return;
-    this.effort+=(effort-this.effort)*(1-Math.exp(-dt*1.4));
-    this.nextBreath-=dt*this.effort*.24;
-    if(time>=this.nextBreath){
+    const response=effort>this.effort?1.15:.38;
+    this.effort+=(effort-this.effort)*(1-Math.exp(-dt*response));
+    const swim=Math.min(1,this.effort),sprint=Math.max(0,this.effort-1);
+    const period=8-2*swim-1.17*sprint;
+    // Advancing the same cycle keeps a change of pace from restarting a breath.
+    this.cycleLeft-=dt/period;
+    if(this.cycleLeft<=0){
       this.queueBreath(time);
+      this.cycleLeft=.9+Math.random()*.2;
     }
     if(this.queuedIndex===this.queued.length||this.queued[this.queuedIndex].at>time)return;
 
@@ -252,7 +261,6 @@ export class DiverBubbles {
     this.queued.sort((a,b)=>a.at-b.at);
     this.emitted++;
     this.onBreath?.(dominantSide);
-    this.nextBreath=time+4.65+Math.random()*1.5;
   }
 
   reset(){

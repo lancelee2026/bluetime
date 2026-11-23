@@ -736,7 +736,7 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
  }
  render(v:View,t:number,scuba=true,aimed=false){
   if(scuba)this.exhalation.update(t,v,this.breathEffort);
-  else if(this.exhalation.emitted)this.exhalation.reset();
+  else if(this.exhalation.active)this.exhalation.reset();
   if(!aimed)this.aim(v);
   this.time.value=t;
   this.sky.position.copy(this.camera.position);

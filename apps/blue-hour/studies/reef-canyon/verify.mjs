@@ -28,7 +28,7 @@ try{
       const start=AudioBufferSourceNode.prototype.start;
       AudioBufferSourceNode.prototype.start=function(...args){
         const result=start.apply(this,args);
-        if(this.buffer)window.voices.push({loop:this.loop,duration:this.buffer.duration});
+        if(this.buffer)window.voices.push({loop:this.loop,duration:this.buffer.duration,at:performance.now()});
         return result;
       };
     });
@@ -77,8 +77,14 @@ try{
       }));
       await page.waitForFunction(({breaths,bubbles,sounds})=>Number(document.body.dataset.diverBreaths)>=breaths+2
         &&Number(document.body.dataset.diverBubbles)>bubbles+100
-        &&window.voices.filter(v=>!v.loop&&v.duration>3.5&&v.duration<9).length>=sounds+2,idle,{timeout:18000});
+        &&window.voices.filter(v=>!v.loop&&v.duration>3.5&&v.duration<9).length>=sounds+2,idle,{timeout:24500});
       assert.equal(await page.locator('body').getAttribute('data-position'),idle.position,'diver breathes and emits bubbles while stationary');
+      const interval=await page.evaluate(()=>{
+        const clips=window.voices.filter(v=>!v.loop&&v.duration>3.5&&v.duration<9).slice(-2);
+        return (clips[1].at-clips[0].at)/1000;
+      });
+      assert(interval>=6.6&&interval<12,'stationary audio interval is relaxed: '+interval);
+      results.push({name:'Stationary scuba',audioIntervalSeconds:+interval.toFixed(2)});
     }
     await page.screenshot({path:resolve(evidence,'swimming-'+name+'.jpg')});
     await page.keyboard.press('Escape');
