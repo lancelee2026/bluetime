@@ -1,27 +1,41 @@
 import type { View } from './engine';
 import { shallowSite } from './open-water';
-import type { ShallowLife } from './shallow-life';
+import type { ShallowLife, Sighting } from './shallow-life';
 import { CatchLog, catchKinds, countCatches, names, taskList, type CatchKind, type Task } from './catch-log';
+
+import {rankCap,requiredLevel,skills,thresholds,titleAt,type Skill} from './progression';
+
+const skillLabels:Record<Skill,string>={speed:'速度',endurance:'耐力',precision:'精准度',familiarity:'熟练度'};
+const skillHints:Record<Skill,string>={
+  speed:'游速 +4%',endurance:'冲刺 +0.75 秒，冷却 −0.4 秒',
+  precision:'捕捞用时 −6%',familiarity:'可同时追踪的目标 +1',
+};
 
 type Point = [number, number, number];
 type Hint = 'down' | 'up' | 'seen';
-const captureTime=(target:{kind:CatchKind;pursuit?:boolean})=>target.kind==='fish'?2.10:target.pursuit?1.55:.62;
+const captureTime=(target:{kind:CatchKind;pursuit?:boolean})=>target.kind==='fish'?2.10:target.kind==='jelly'?1.85:target.pursuit?1.55:.62;
 
 
 export class ShoreCatch {
   private hint: Hint;
   private hintAt = 0;
   private escapedAt = 0;
-  private haul = 0;
-  private diveScore = 0;
   private summaryUntil = 0;
   private readonly summary = document.querySelector<HTMLElement>('#dive-summary')!;
   private submersed = false;
-  private focus?: string;
-  private tracking=false;
+  private readonly locks=new Map<string,{elapsed:number;pursuit:boolean}>();
+  private readonly rings=Array.from({length:4},()=>{
+    const ring=document.createElement('span');
+    ring.className='target-ring';
+    ring.hidden=true;
+    document.querySelector('#secondary-locks')!.append(ring);
+    return ring;
+  });
+  private readonly rank=document.querySelector<HTMLButtonElement>('#dive-rank')!;
+  private readonly panel=document.querySelector<HTMLElement>('#skill-panel')!;
+  private readonly bag=document.querySelector<HTMLElement>('#catch-bag')!;
   private pressedTarget?: string;
   private time = 0;
-  private settled = 0;
   private nextAt = 0;
   private toastAt = 0;
 
@@ -36,6 +50,15 @@ export class ShoreCatch {
     private readonly gesture: (direction: 'down' | 'up') => void) {
     this.hint = this.log.guideSeen ? 'seen' : 'down';
     this.life.reset(this.log.ids);
+    this.rank.addEventListener('click',()=>this.showSkills(this.panel.hasAttribute('hidden')));
+    this.panel.addEventListener('click',event=>{
+      const action=(event.target as HTMLElement).closest('button')?.dataset.action;
+      if(action==='close')this.dismissSkills();
+      else if(action==='reset')this.log.respec();
+      else if(skills.includes(action as Skill))this.log.spend(action as Skill);
+      else return;
+      if(!this.panel.hidden)this.paintSkills(action);
+    });
     this.paintHint();
     this.cue.addEventListener('pointerdown',event=>{
       this.pressedTarget=this.life.target?.id;
@@ -43,7 +66,7 @@ export class ShoreCatch {
     });
     this.cue.addEventListener('pointercancel',()=>{this.pressedTarget=undefined;});
     this.cue.addEventListener('click',event=>{
-      if(event.detail===0||this.pressedTarget===this.life.target?.id)this.capture(this.time);
+      if(event.detail===0||this.pressedTarget===this.life.target?.id)this.capture(this.time,this.life.target);
       this.pressedTarget=undefined;
     });
     this.teach.addEventListener('click', () => {
@@ -72,7 +95,7 @@ export class ShoreCatch {
 
   private newTask(t:number) {
     const last = this.log.task;
-    const candidates = taskList.filter(task => task !== last);
+    const candidates = taskList.filter(task => task !== last && this.log.taskAvailable(task));
     const id: Task = this.log.assigned ? candidates[Math.floor(Math.random()*candidates.length)] : 'mixed';
     this.log.chooseTask(id);
     this.life.reset(this.log.ids,t);
@@ -81,10 +104,36 @@ export class ShoreCatch {
     this.note.textContent = '';
   }
 
-  private startAttempt() {
-    this.haul=0;
-    this.diveScore=this.log.score;
-    this.escapedAt=this.life.escapes;
+  private showSkills(open:boolean) {
+    this.panel.hidden=!open;
+    this.rank.setAttribute('aria-expanded',String(open));
+    if(open){this.paintSkills('close');}
+  }
+
+  get skillsOpen(){return !this.panel.hasAttribute('hidden');}
+
+  dismissSkills(){
+    if(!this.skillsOpen)return false;
+    this.showSkills(false);
+    this.rank.focus({preventScroll:true});
+    return true;
+  }
+
+  private paintSkills(focus?:string){
+    const {level,availablePoints,score,ranks,capacity}=this.log;
+    const next=thresholds[level];
+    const total=next===undefined?'满级':score+' / '+next+' 分';
+    this.panel.innerHTML='<header><strong>'+titleAt(level)+' · Lv.'+level+'</strong>'
+      +'<button type="button" data-action="close" aria-label="关闭">×</button></header>'
+      +'<p>'+total+'　·　口袋 '+capacity+'　·　技能点 '+availablePoints+'</p>'
+      +skills.map(skill=>'<div class="skill-row"><span>'+skillLabels[skill]+' <small>'+skillHints[skill]+'</small></span>'
+        +'<button type="button" data-action="'+skill+'" aria-label="提升'+skillLabels[skill]+'"'
+        +(availablePoints===0||ranks[skill]>=rankCap(level)?' disabled':'')+'>'+ranks[skill]+' / '+rankCap(level)+'　+</button></div>').join('')
+      +'<button type="button" data-action="reset"'+(skills.some(key=>ranks[key]>0)?'':' disabled')+'>重置加点</button>';
+    if(focus){
+      (this.panel.querySelector<HTMLButtonElement>('button[data-action="'+focus+'"]:enabled')
+        ??this.panel.querySelector<HTMLButtonElement>('button'))?.focus({preventScroll:true});
+    }
   }
 
   private get counts() { return countCatches(this.log.ids); }
@@ -117,35 +166,66 @@ export class ShoreCatch {
       && (this.log.task!=='trail'||fled);
   }
 
-  private capture(t: number) {
-    const target=this.life.target;
-    if(!target||(target.pursuit&&this.settled<captureTime(target)))return;
-    const caught = this.life.collect(t);
-    if (!caught) return;
-    this.cue.hidden = true;
-    this.settled = 0;
-    this.focus = undefined;
-    if (!this.countsForTask(caught)) {
-      this.haul++;
-      const gained = this.log.recordExtra(caught);
-      if (!this.log.finished) this.flash(t,gained ? names[caught.kind]+' +'+gained : '✓');
-      return;
-    }
-    this.haul++;
-    const report = this.log.finishDive([caught.id],this.life.escapes-this.escapedAt);
-    if (report.task) {
+  private dwell(target:Sighting) {
+    return captureTime(target)*(1-this.log.ranks.precision*.06);
+  }
+
+  private capture(t:number,target?:Sighting) {
+    if(!target||this.skillsOpen||!this.log.canLand(target))return;
+    if(target.pursuit&&(this.locks.get(target.id)?.elapsed??0)<this.dwell(target))return;
+    const level=this.log.level;
+    const caught=this.life.collect(t,target.id,false);
+    if(!caught)return;
+    const report=this.log.land(caught,this.countsForTask(caught),this.life.escapes-this.escapedAt);
+    if(!report)return;
+    this.locks.delete(target.id);
+    if(this.life.target===undefined)this.cue.hidden=true;
+    if(report.task){
       this.nextAt=t+1.65;
       this.strip.classList.add('done');
-      this.flash(t,'✓ 已完成　+'+report.gained);
-    } else if (report.gained) this.flash(t,names[caught.kind]+' +'+report.gained);
-    if (report.unlocked.length) {
-      const reward=report.unlocked.find(award=>award.reward);
-      if (reward) {
-        const boost: Record<string,string> = {
-          '悄悄靠近':'螃蟹更不易受惊',
-          '贝壳行家':'拾贝距离 +0.4 m',
-        };
-        this.flash(t,(report.task?'✓ 已完成　+'+report.gained+'　·　':'+'+report.gained+'　·　')+(boost[reward.title]??reward.title));
+    }
+    const result=report.task?'✓ 已完成':names[caught.kind];
+    const reward=report.unlocked.find(award=>award.reward)?.title;
+    const rank=this.log.level>level?'Lv.'+this.log.level+' '+titleAt(this.log.level):'';
+    const text=[result+(report.gained?' +'+report.gained:''),rank||reward,
+      this.log.bagSize===this.log.capacity?'口袋已满':''].filter(Boolean).join(' · ');
+    if(!this.log.finished||report.task||rank||this.log.bagSize===this.log.capacity)this.flash(t,text);
+  }
+
+  private track(t:number,dt:number,speed:number,turning:boolean,under:boolean) {
+    const primary=under?this.life.target:undefined;
+    this.cue.hidden=!primary;
+    const others=primary?this.life.secondary(this.log.ranks.familiarity,target=>this.log.canLand(target)):[];
+    const targetIds=new Set([primary?.id,...others.map(target=>target.id)]);
+    for(const id of this.locks.keys())if(!targetIds.has(id))this.locks.delete(id);
+    for(let index=0;index<=this.rings.length;index++){
+      const target=index===0?primary:others[index-1];
+      const marker=index===0?this.cue:this.rings[index-1];
+      marker.hidden=!target;
+      if(!target)continue;
+      const needed=requiredLevel(target);
+      const eligible=this.log.canLand(target);
+      const previous=this.locks.get(target.id);
+      const pursuit=!!target.pursuit;
+      const holding=eligible&&target.settled&&(pursuit||!turning&&speed<=.39);
+      const elapsed=holding?dt+(previous?.pursuit===pursuit?previous.elapsed:0):0;
+      this.locks.set(target.id,{elapsed,pursuit});
+      const [x,y]=target.screen;
+      marker.style.left=50+x*50+'%';
+      marker.style.top=50-y*50+'%';
+      marker.style.setProperty('--lock',Math.min(1,elapsed/this.dwell(target)).toFixed(3));
+      marker.classList.toggle('pursuit',pursuit);
+      if(index===0){
+        const message=needed>this.log.level?'Lv.'+needed+' 解锁':!eligible?'口袋已满':'';
+        const nearHint=Math.hypot(x,y)<.48?message:'';
+        if(this.cue.dataset.hint!==nearHint)this.cue.dataset.hint=nearHint;
+        this.cue.classList.toggle('goal',this.countsForTask(target));
+        this.cue.setAttribute('aria-label',message||(pursuit?'追踪':'采集')+names[target.kind]);
+        this.cue.setAttribute('aria-disabled',String(!eligible));
+      }
+      if(eligible&&elapsed>=this.dwell(target)){
+        this.capture(t,target);
+        marker.hidden=true;
       }
     }
   }
@@ -155,44 +235,32 @@ export class ShoreCatch {
     this.teachByMotion(t);
     const nearShore = Math.hypot(this.view.pos[0]-shallowSite.x,this.view.pos[2]-shallowSite.z) < 13;
     const under = this.view.pos[1] < shallowSite.waterline - .06;
-    if ((nearShore||under) && (!this.log.assigned || this.log.finished) && t >= this.nextAt) this.newTask(t);
-    this.strip.hidden = !(nearShore||under);
-    if (this.view.pos[1] < shallowSite.waterline-.52 && !this.submersed) {
-      this.submersed = true;
+    if ((!this.log.taskAvailable(this.log.task)||(nearShore||under)&&(!this.log.assigned||this.log.finished))
+      && t>=this.nextAt) this.newTask(t);
+    this.strip.hidden=!(nearShore||under);
+    this.rank.hidden=!surfaced;
+    const rankText='Lv.'+this.log.level+' '+titleAt(this.log.level)+(this.log.availablePoints?' ＋':'');
+    if(this.rank.textContent!==rankText)this.rank.textContent=rankText;
+    if(!surfaced&&!this.panel.hidden)this.showSkills(false);
+    if(this.view.pos[1]<shallowSite.waterline-.52&&!this.submersed){
+      this.submersed=true;
       this.summary.hidden=true;
-      this.startAttempt();
-    } else if (this.submersed && surfaced) {
+      this.escapedAt=this.life.escapes;
+    }else if(surfaced&&(this.submersed||this.log.bagSize)){
       this.submersed=false;
-      this.summary.textContent=this.haul
-        ? '本趟收获 '+this.haul+' 件 · +'+(this.log.score-this.diveScore)+' 分'
-        : '本趟未采集 · 累计 '+this.log.score+' 分';
-      this.summary.hidden=false;
-      this.summaryUntil=t+4.5;
+      const haul=this.log.unload();
+      if(haul.count){
+        this.summary.textContent='带回 '+haul.count+' 件　+'+haul.points+' 分';
+        this.summary.hidden=false;
+        this.summaryUntil=t+4.5;
+      }
     }
     if(t>=this.summaryUntil)this.summary.hidden=true;
+    this.bag.hidden=!under;
+    const bagText='口袋 '+this.log.bagSize+'/'+this.log.capacity;
+    if(this.bag.textContent!==bagText)this.bag.textContent=bagText;
     this.life.update(t,this.view,wake,{bonuses:this.log.bonuses,project:this.project});
-    const target=this.life.target;
-    this.cue.hidden=!target;
-    if(target) {
-      if(this.focus!==target.id||this.tracking!==!!target.pursuit) {
-        this.settled=0;
-        this.cue.setAttribute('aria-label',(target.pursuit?'追踪':target.kind==='crab'||target.kind==='scallop'?'捕捞':'采集')+names[target.kind]);
-      }
-      this.focus=target.id;
-      this.tracking=!!target.pursuit;
-      this.cue.classList.toggle('goal',this.countsForTask(target));
-      this.cue.classList.toggle('pursuit',!!target.pursuit);
-      const [x,y]=target.screen;
-      const dwell=captureTime(target);
-      this.settled=!target.settled||(!target.pursuit&&(turning||speed>.39))?0:this.settled+dt;
-      this.cue.style.left=50+x*50+'%';
-      this.cue.style.top=50-y*50+'%';
-      this.cue.style.setProperty('--lock',Math.min(1,this.settled/dwell).toFixed(3));
-      if(this.settled>=dwell) this.capture(t);
-    } else {
-      this.focus=undefined;
-      this.settled=0;
-    }
+    this.track(t,dt,speed,turning,under&&!surfaced&&!this.skillsOpen);
     const progress=this.progressText();
     if(this.goal.textContent!==progress)this.goal.textContent=progress;
     if(t>=this.toastAt&&this.note.textContent)this.note.textContent='';

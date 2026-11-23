@@ -227,12 +227,17 @@ export class ReefOctopus {
           const dx=rest.x-origin.x,dz=rest.z-origin.z;
           const cs=Math.cos(spread),sn=Math.sin(spread);
           const extension=.084*sand*lift*distal;
-          const x=origin.x+(cs*dx+sn*dz)*gather+outwardX*extension;
-          const z=origin.z+(cs*dz-sn*dx)*gather+outwardZ*extension;
+          const flex=smooth(j,0,9);
+          const lag=this.flowPhase*.68-j*.21+a;
+          const sideBend=flex*(.115*flight*Math.sin(lag)-.075*this.turnFlex*flight
+            +.054*sand*stroke);
+          const x=origin.x+(cs*dx+sn*dz)*gather+outwardX*extension+outwardZ*sideBend;
+          const z=origin.z+(cs*dz-sn*dx)*gather+outwardZ*extension-outwardX*sideBend;
           const wx=position.x+c*x+s*z,wz=position.z+c*z-s*x;
           const bed=floorAt(wx,wz)-base;
           const y=bed*smooth(j,0,7)+rest.y*(1-settle*distal)
-            +sand*(lift*(.085*mid+.047*distal)+.032*mid*grip);
+            +sand*(lift*(.085*mid+.047*distal)+.032*mid*grip)
+            +flight*flex*(.052+.064*Math.sin(lag-.7));
           joint.settled.set(x,y,z);
           joint.point.copy(joint.settled);
           this.sweepArm(joint.point,j,a);
@@ -303,7 +308,7 @@ export class ReefOctopus {
           const weight=gripWeight*smooth(j,5,16);
           this.point.addScaledVector(padShift,weight);
         }
-        const delay=distal*(flight*(.13+.012*a)+(1-flight)*(.026+.28*grip));
+        const delay=(flight?smooth(j,0,19):distal)*(flight*(.13+.012*a)+(1-flight)*(.026+.28*grip));
         if(dt===0||joint.world.distanceToSquared(this.point)>2)joint.world.copy(this.point);
         else joint.world.lerp(this.point,1-Math.exp(-dt/(.003+delay)));
         const wx=joint.world.x-position.x,wz=joint.world.z-position.z;

@@ -75,3 +75,20 @@ button:disabled{opacity:.45}
 
 #dive-credits{position:absolute;right:var(--pad-x);bottom:22px;width:44px;height:44px;display:grid;place-items:center;color:inherit;opacity:.63}
 .at-entry #dive-credits{visibility:hidden}
+
+#dive-rank,#catch-bag{position:absolute;right:var(--pad-x);bottom:calc(27px + env(safe-area-inset-bottom,0px));color:#f0f8e4;font-size:12px;letter-spacing:.05em;padding:7px 8px;text-shadow:0 1px 5px #073644;background:none;border:0}
+#catch-bag{pointer-events:none}
+#skill-panel{position:absolute;z-index:3;right:var(--pad-x);bottom:calc(65px + env(safe-area-inset-bottom,0px));width:min(306px,calc(100% - 44px));padding:16px;color:#edf7e6;background:#10343ced;border:1px solid #afcbc653;border-radius:16px;font-size:13px}
+#skill-panel header,.skill-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#skill-panel p{margin:9px 0 13px;color:#bdd6cf}
+#skill-panel button{min-height:34px;padding:4px 7px;border:0;background:none;color:inherit}
+#skill-panel button:disabled{opacity:.4}
+.skill-row{min-height:37px;border-top:1px solid #b6ded019}
+.skill-row small{margin-left:5px;color:#bad2c9}
+#catch-cue[data-hint]:not([data-hint=""]):after{content:attr(data-hint);position:absolute;left:50%;top:38px;transform:translateX(-50%);white-space:nowrap;color:#edf7df;text-shadow:0 1px 4px #052b37;font-size:11px;pointer-events:none}
+#secondary-locks{pointer-events:none}
+.target-ring{--lock:0;position:absolute;width:22px;height:22px;border:1px solid #d3eeab;border-radius:50%;opacity:calc(.48 + var(--lock)*.48);transform:translate(-50%,-110%) scale(calc(1 - var(--lock)*.5));box-shadow:0 0 8px #dcee9a40;pointer-events:none}
+.target-ring.pursuit{border-style:dashed}
+#swim-pad:before{content:"";position:absolute;inset:3px;border-radius:50%;background:conic-gradient(#d9ee9ac7 var(--stamina,100%),#bddbc11c 0);mask:radial-gradient(transparent 68%,#000 71%);opacity:.5;pointer-events:none}
+#swim-pad.sprint:before{opacity:1}
+.at-entry #dive-rank,.at-entry #catch-bag,.at-entry #secondary-locks,.at-entry #skill-panel{visibility:hidden}

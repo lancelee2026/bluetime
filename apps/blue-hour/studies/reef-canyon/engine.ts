@@ -82,6 +82,7 @@ export class CanyonRenderer{
  private readonly sediment:Sediment;
  readonly shallow:ShallowLife;
  readonly octopus:ReefOctopus;
+ breathEffort=0;
  get diverBreaths(){return this.exhalation.emitted;}
  get diverBubbles(){return this.exhalation.particlesEmitted;}
  private branchingCoral!:TT.MeshStandardMaterial;
@@ -697,7 +698,7 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
   this.shallow.beginFish();
   this.life.update(t,v.pos[0],v.pos[2],v.yaw,this.quality,this.shallow);
   this.ocean.update(v.pos[0],v.pos[2]);this.discoveries.update(t,v.pos,this.quality,this.shallow);
-  this.jellies.update(t,v.pos[0],v.pos[1],v.pos[2],this.quality);
+  this.jellies.update(t,v.pos[0],v.pos[1],v.pos[2],this.quality,this.shallow);
   this.anemones.update(v.pos,this.quality);
   this.octopus.update(t,v.pos,this.quality);
   this.time.value=t;this.eye.value.set(...v.pos);
@@ -734,7 +735,7 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
   this.camera.updateMatrixWorld();
  }
  render(v:View,t:number,scuba=true,aimed=false){
-  if(scuba)this.exhalation.update(t,v);
+  if(scuba)this.exhalation.update(t,v,this.breathEffort);
   else if(this.exhalation.emitted)this.exhalation.reset();
   if(!aimed)this.aim(v);
   this.time.value=t;

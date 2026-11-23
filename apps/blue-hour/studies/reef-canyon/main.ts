@@ -7,6 +7,7 @@ import { CanyonRenderer, type View } from './engine';
 import { installHostLayout } from './host-layout';
 import { collide, meshClearance } from './landscape';
 import { shallowSite, shoreEntry } from './open-water';
+import { Sprint } from './progression';
 import { ShoreCatch } from './snorkel';
 import { surfaceHeight } from './surface-view';
 
@@ -20,6 +21,9 @@ const soundButton = document.querySelector<HTMLButtonElement>('#sound')!;
 const depth = document.querySelector<HTMLElement>('#depth')!;
 const sound = new DiveSound();
 const log = new CatchLog();
+const sprint=new Sprint();
+const pad=document.querySelector<HTMLElement>('#swim-pad')!;
+let staminaTick=-1;
 const keys = new Set<string>();
 const surface = shallowSite.waterline;
 const view: View = shoreEntry();
@@ -94,8 +98,9 @@ function loop(now:number) {
   const magnitude=Math.max(1,Math.hypot(forward,lateral));
   forward/=magnitude;
   lateral/=magnitude;
-  const vertical=(keys.has('e')?1:0)-(keys.has('q')?1:0);
+  let vertical=(keys.has('e')?1:0)-(keys.has('q')?1:0);
   const limit=keys.has('shift')?.47:1;
+  if(shore.skillsOpen){forward=0;lateral=0;vertical=0;}
   if(forward){swimYaw=view.yaw;swimPitch=view.pitch;}
   if(lateral)slideYaw=view.yaw;
   const easing=(pressed:number,response:number)=>1-Math.exp(-dt*(pressed?response:2.9));
@@ -107,7 +112,18 @@ function loop(now:number) {
   if(!lateral&&Math.abs(slide)<.004)slide=0;
   if(!vertical&&Math.abs(lift)<.004)lift=0;
 
-  const speed=view.pos[1]>=surface?1.42:2.13;
+  const padTravel=Math.hypot(controls.axis.forward,controls.axis.lateral);
+  const pressure=controls.engaged&&!shore.skillsOpen ? .12+.88*padTravel : 0;
+  sprint.update(dt,pressure,log.ranks.endurance);
+  const stamina=Math.round(sprint.remaining*100);
+  if(stamina!==staminaTick){
+    staminaTick=stamina;
+    pad.style.setProperty('--stamina',stamina+'%');
+  }
+  pad.classList.toggle('sprint',sprint.active);
+  document.body.dataset.sprint=String(sprint.active);
+  renderer.breathEffort=sprint.boost;
+  const speed=(view.pos[1]>=surface?1.42:2.13)*(1+.04*log.ranks.speed)*(1+sprint.boost*(3.05/2.13-1));
   const run=thrust*Math.cos(swimPitch);
   view.pos[0]+=(Math.sin(swimYaw)*run+Math.cos(slideYaw)*slide)*dt*speed;
   view.pos[2]+=(-Math.cos(swimYaw)*run+Math.sin(slideYaw)*slide)*dt*speed;
@@ -123,7 +139,7 @@ function loop(now:number) {
 
   renderer.aim(view);
   const approach=guided?0:forward||lateral||vertical?Math.max(travelled,Math.abs(thrust)*speed):travelled*.52;
-  if(!atEntry())shore.update(t,dt,travelled,approach,turning,waveOffset>.08);
+  if(!atEntry())shore.update(t,dt,travelled,approach,turning,view.pos[1]>=surface+.11||waveOffset>.08);
   if(!atEntry()&&now>=nextCheckpoint){
     nextCheckpoint=now+1500;
     void log.checkpoint(view);
@@ -174,7 +190,7 @@ function loop(now:number) {
 }
 
 canvas.addEventListener('pointerdown',event=>{
-  if(!ready||atEntry()||pointer!==null)return;
+  if(!ready||atEntry()||shore.skillsOpen||pointer!==null)return;
   useSound();wake();
   guideUntil=-1;
   pointer=event.pointerId;
@@ -206,7 +222,7 @@ addEventListener('keydown',event=>{
   const key=event.key.toLowerCase();
   if(event.key==='Escape'){
     if(location.hash==='#credits'){location.hash='game';return;}
-    if(atEntry())return;
+    if(atEntry()||shore.dismissSkills())return;
     paused=!paused;
     sound.setActive(!paused&&!document.hidden);
     status.textContent=paused?'暂停':'';
@@ -214,7 +230,7 @@ addEventListener('keydown',event=>{
     return;
   }
   if(!['w','a','s','d','q','e','shift','arrowup','arrowdown','arrowleft','arrowright'].includes(key))return;
-  if(atEntry())return;
+  if(atEntry()||!ready||shore.skillsOpen)return;
   event.preventDefault();wake();useSound();keys.add(key);
 });
 addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));

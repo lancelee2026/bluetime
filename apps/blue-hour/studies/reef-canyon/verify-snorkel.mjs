@@ -70,10 +70,18 @@ try{
     await page.waitForFunction(()=>Number(document.body.dataset.position.split(',')[1])>9.10,undefined,{timeout:10000});
   }finally{await touchAt('touchEnd',192,450);}
   assert.equal(await guide.isVisible(),false);
-  assert.equal(await page.locator('button:visible').count(),2,'sound and orientation controls remain');
+  await page.locator('#dive-rank').waitFor();
+  assert.equal(await page.locator('button:visible').count(),3,'sound, orientation and surface rank controls remain');
   assert.equal(await page.getByRole('dialog').count(),0,'surfacing must not open a results screen');
-  await page.locator('#dive-summary').getByText('本趟收获',{exact:false}).waitFor();
+  await page.locator('#dive-summary').getByText('带回',{exact:false}).waitFor();
   await page.screenshot({path:resolve(evidence,'same-shore-surface.png')});
+  await page.locator('#dive-rank').tap();
+  await page.getByRole('button',{name:'提升速度'}).tap();
+  await page.waitForFunction(()=>window.savedShore?.ranks?.speed===1);
+  await page.screenshot({path:resolve(evidence,'skill-points.png')});
+  await page.getByRole('button',{name:'重置加点'}).tap();
+  await page.waitForFunction(()=>window.savedShore?.ranks?.speed===0);
+  await page.getByRole('button',{name:'关闭',exact:true}).tap();
 
   // Keep moving from the shallows into the existing reef and wreck bay.
   await look(192,254,546);

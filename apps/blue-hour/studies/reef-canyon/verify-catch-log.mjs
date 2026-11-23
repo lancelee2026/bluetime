@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { transform } from 'esbuild';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
 
-const source = await readFile(new URL('./catch-log.ts', import.meta.url), 'utf8');
-const {code}=await transform(source,{loader:'ts',format:'esm'});
-const { CatchLog, taskList } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+const moduleUrl=async name=>{
+  const {outputFiles}=await build({entryPoints:[fileURLToPath(new URL(name,import.meta.url))],bundle:true,write:false,format:'esm'});
+  return 'data:text/javascript;base64,'+Buffer.from(outputFiles[0].text).toString('base64');
+};
+const code=await moduleUrl('./catch-log.ts');
+const { CatchLog, taskList } = await import(code);
 
 const storage = new Map();
 globalThis.window = { setTimeout };
@@ -15,7 +18,7 @@ globalThis.localStorage = {
 
 const log = new CatchLog();
 await log.load();
-assert.equal(taskList.length, 10);
+assert.equal(taskList.length, 11);
 assert.equal(log.task, 'mixed');
 const first = log.finishDive(['c1','c1','bad-id']);
 assert.equal(first.gained,20);
@@ -98,4 +101,78 @@ await corrupt.load();
 assert.equal(corrupt.canSave,false);
 await corrupt.finishDive(['c1','s1','s2']).saved;
 assert.equal(storage.get(keys[0]),'{incomplete','unreadable history is preserved');
-console.log('PASS ten task rules, duplicate protection, independent progress, score and bonus effects, restore, corrupted save');
+console.log('PASS existing task rules, duplicate protection, independent progress, score and bonus effects, restore, corrupted save');
+
+const {levelAt,thresholds,Sprint,requiredLevel}=await import(await moduleUrl('./progression.ts'));
+for(const [level,score] of [[1,0],[4,165],[5,250],[10,900],[11,1070],[21,3210],[31,6205],[40,9715]]){
+  assert.equal(thresholds[level-1],score);
+  assert.equal(levelAt(score),level);
+  if(level>1)assert.equal(levelAt(score-1),level-1);
+}
+assert.equal(requiredLevel({kind:'fish',id:'f:1:0:22'}),8);
+assert.equal(requiredLevel({kind:'fish',id:'f:1:0:40'}),11);
+
+storage.clear();
+const beginner=new CatchLog();
+await beginner.load();
+assert.equal(beginner.capacity,8);
+assert.equal(beginner.land({id:'j:0:0:0',kind:'jelly'},false,0),undefined);
+for(const id of ['c1','c2','c3','s1','s2','s3','s4','s5']){
+  assert(beginner.land({id,kind:id[0]==='c'?'crab':'scallop'},true,0));
+}
+assert.equal(beginner.bagSize,8);
+assert.equal(beginner.score,210);
+assert.equal(beginner.level,4);
+assert.equal(beginner.availablePoints,1);
+beginner.spend('speed');
+beginner.spend('endurance');
+await beginner.checkpoint(view);
+const restored=new CatchLog();
+await restored.load();
+assert.deepEqual(restored.position,view);
+assert.equal(restored.ranks.speed,1);
+assert.equal(restored.ranks.endurance,0);
+assert.deepEqual(restored.unload(),{count:8,points:210});
+assert.equal(restored.score,210);
+assert.equal(restored.canLand({id:'c1',kind:'crab'}),false);
+assert.equal(restored.land({id:'c4',kind:'crab'},false,0)?.gained,20);
+
+await restored.checkpoint(view);
+const v2=JSON.parse(storage.get(keys[0]));
+delete v2.ranks;
+delete v2.bag;
+delete v2.divePoints;
+v2.version=2;
+v2.score=9715;
+storage.set(keys[0],JSON.stringify(v2));
+const veteran=new CatchLog();
+await veteran.load();
+assert.equal(veteran.bagSize,0);
+assert.equal(veteran.availablePoints,11);
+assert.equal(veteran.capacity,28);
+assert.equal(veteran.land({id:'j:0:0:0',kind:'jelly'},false,0)?.gained,14);
+veteran.respec();
+assert.equal(veteran.score,9729);
+for(let i=1;i<=27;i++)assert(veteran.land({id:'t:1:0:'+i,kind:'star'},false,0));
+assert.equal(veteran.land({id:'t:1:0:28',kind:'star'},false,0),undefined);
+
+const sprint=new Sprint();
+const hold=(pressure,frames)=>{for(let i=0;i<frames;i++)sprint.update(.02,pressure,0);};
+hold(.90,40);
+assert.equal(sprint.active,false);
+hold(.99,7);
+assert.equal(sprint.active,false);
+hold(.99,2);
+assert.equal(sprint.active,true);
+hold(.99,300);
+assert.equal(sprint.active,false);
+hold(.99,220);
+assert.equal(sprint.active,false);
+assert.equal(sprint.remaining,1);
+hold(.50,1);
+hold(.99,9);
+assert.equal(sprint.active,true);
+hold(.50,1);
+assert.equal(sprint.active,false);
+assert(sprint.boost>0,'speed decays instead of dropping immediately');
+console.log('PASS level tiers, legacy migration, bag settlement, skill budget, unlocks, sprint hysteresis and cooldown');

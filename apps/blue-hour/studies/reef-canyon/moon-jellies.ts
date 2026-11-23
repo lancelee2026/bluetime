@@ -1,5 +1,6 @@
 import * as T from 'three';
 import type * as TT from '../../node_modules/@types/three/index';
+import type {ShallowLife} from './shallow-life';
 import {floorAt, steerAboveReef} from './landscape';
 
 const tau=Math.PI*2;
@@ -214,11 +215,12 @@ export class MoonJellies {
     }
   }
 
-  update(t:number,x:number,y:number,z:number,quality:number){
+  update(t:number,x:number,y:number,z:number,quality:number,catching?:ShallowLife){
     for(const {group,site,member,material} of this.specimens){
       const [atX,atZ,height]=jellySites[site];
       const dx=atX-x,dz=atZ-z;
-      group.visible=dx*dx+dz*dz<43*43&&(quality>0||member<3);
+      const id='j:'+site+':0:'+member;
+      group.visible=(catching?.fishAvailable(id)??true)&&dx*dx+dz*dz<43*43&&(quality>0||member<3);
       if(!group.visible)continue;
       const phase=member*2.39996+site*.7;
       const radius=member===0?.35:1.05+member*.75;
@@ -229,6 +231,7 @@ export class MoonJellies {
       group.position.copy(drift);
       group.rotation.set(.18+.27*Math.sin(t*.35+phase),phase+t*.075,.19*Math.cos(t*.34+phase));
       const range=Math.hypot(px-x,drift.y-y,pz-z);
+      if(range<3.55)catching?.offerSwimmer(id,'jelly',drift.x,drift.y+.06,drift.z);
       material.uniforms.fade.value=T.MathUtils.smoothstep(range,.16,.42)*(1-T.MathUtils.smoothstep(range,31,41));
     }
   }

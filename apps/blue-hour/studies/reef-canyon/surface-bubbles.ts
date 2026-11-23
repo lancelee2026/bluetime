@@ -130,6 +130,7 @@ export class DiverBubbles {
   private queuedIndex=0;
   private previousTime=-1;
   private nextBreath=0;
+  private effort=0;
   private index=0;
   emitted=0;
   particlesEmitted=0;
@@ -191,7 +192,7 @@ export class DiverBubbles {
     this.mesh.frustumCulled=false;
   }
 
-  update(time:number,view:SwimmerView){
+  update(time:number,view:SwimmerView,effort=0){
     const x=view.pos[0],y=view.pos[1],z=view.pos[2];
     const dt=time-this.previousTime;
     const distance=Math.hypot(x-this.previous.x,y-this.previous.y,z-this.previous.z);
@@ -203,6 +204,8 @@ export class DiverBubbles {
       return;
     }
     if(dt===0)return;
+    this.effort+=(effort-this.effort)*(1-Math.exp(-dt*1.4));
+    this.nextBreath-=dt*this.effort*.24;
     if(time>=this.nextBreath){
       this.queueBreath(time);
     }
@@ -253,6 +256,7 @@ export class DiverBubbles {
   }
 
   reset(){
+    this.effort=0;
     this.clear();
     this.previousTime=-1;
   }

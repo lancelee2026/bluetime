@@ -7,7 +7,7 @@ import { rigCrab, rigScallop, scallopValves } from './shore-models';
 import { Sediment } from './sediment';
 import { catchCodes, names, type Catch, type CatchKind } from './catch-log';
 
-type Sighting = Catch & { screen: [number, number]; settled: boolean; fled:boolean; pursuit?:boolean };
+export type Sighting = Catch & { screen: [number, number]; settled: boolean; fled:boolean; pursuit?:boolean };
 type CaptureView = {
   bonuses: Partial<Record<CatchKind, boolean>>;
   project: (point: [number, number, number]) => [number, number, number];
@@ -80,12 +80,15 @@ export function longEscapeChance(crab:boolean,scares:number){
   return Math.min(crab?.28:.32,(crab?.10:.14)+(scares-2)*.04);
 }
 
+type Candidate = {sighting:Sighting;animal?:Animal;specimen?:Specimen};
+
 export class ShallowLife {
   readonly group = new T.Group();
   private readonly animals: Animal[] = [];
   private readonly origin = new T.Vector3();
-  private active?: { sighting: Sighting; animal?: Animal; specimen?: Specimen };
-  private readonly fish: {id:string;point:Point}[]=[];
+  private active?: Candidate;
+  private readonly nearby: {candidate:Candidate;score:number}[]=[];
+  private readonly fish: {id:string;kind:CatchKind;point:Point}[]=[];
   private fishTime=0;
 
   beginFish(){
@@ -94,7 +97,8 @@ export class ShallowLife {
   }
 
   fishAvailable(id:string){return !this.absent(id,this.fishTime);}
-  offerFish(id:string,x:number,y:number,z:number){this.fish.push({id,point:[x,y,z]});}
+  offerFish(id:string,x:number,y:number,z:number){this.offerSwimmer(id,'fish',x,y,z);}
+  offerSwimmer(id:string,kind:'jelly'|'fish',x:number,y:number,z:number){this.fish.push({id,kind,point:[x,y,z]});}
 
   private readonly recentScares=new Map<string,number>();
   private readonly specimens=new Map<string,Set<Specimen>>();
@@ -306,19 +310,19 @@ export class ShallowLife {
       this.sediment.disturb(this.origin.set(x-.39*Math.sin(view.yaw),floor+.06,z+.39*Math.cos(view.yaw)),time,10,
         view.yaw+1.9);
     }
-    let best = Infinity;
+    this.nearby.length=0;
+    const offer=(candidate:Candidate,score:number)=>this.nearby.push({candidate,score});
     const now=Date.now();
     const cx=Math.floor(x/tileSize),cz=Math.floor(z/tileSize);
-    if(under)for(const {id,point} of this.fish){
+    if(under)for(const {id,kind,point} of this.fish){
       const distance=Math.hypot(x-point[0],y-point[1],z-point[2]);
       if(distance>3.35||distance<.28)continue;
       const [sx,sy,depth]=captureView.project(point);
       if(depth<.12||Math.abs(sx)>.82||Math.abs(sy)>.83)continue;
       const score=Math.hypot(sx,sy)*2+distance*.2;
-      if(score>=best||blocksCaptureView(view.pos,point))continue;
-      this.active={sighting:{id,kind:'fish',screen:[sx,sy],fled:false,pursuit:true,
-        settled:Math.abs(sx)<.30&&Math.abs(sy)<.34}};
-      best=score;
+      if(blocksCaptureView(view.pos,point))continue;
+      offer({sighting:{id,kind,screen:[sx,sy],fled:false,pursuit:true,
+        settled:Math.abs(sx)<.30&&Math.abs(sy)<.34}},score);
     }
     for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){
       for(const specimen of this.specimens.get((cx+dx)+':'+(cz+dz))??[]){
@@ -331,10 +335,9 @@ export class ShallowLife {
         const [sx,sy,depth]=captureView.project(specimen.point);
         if(depth<.12||Math.abs(sx)>.9||Math.abs(sy)>.89)continue;
         const score=Math.hypot(sx,sy+.04)*2+distance*.20;
-        if(score>=best||blocksCaptureView(view.pos,specimen.point))continue;
-        best=score;
-        this.active={specimen,sighting:{id:specimen.id,kind:specimen.kind,screen:[sx,sy],fled:false,
-          settled:Math.abs(sx)<.67&&Math.abs(sy+.04)<.72}};
+        if(blocksCaptureView(view.pos,specimen.point))continue;
+        offer({specimen,sighting:{id:specimen.id,kind:specimen.kind,screen:[sx,sy],fled:false,
+          settled:Math.abs(sx)<.67&&Math.abs(sy+.04)<.72}},score);
       }
     }
     for (const animal of this.animals) {
@@ -500,11 +503,11 @@ export class ShallowLife {
       if (!seen || distance > reach) continue;
       const pursuit=moving||fleeing;
       const score = Math.hypot(sx,sy+.04)*2 + distance*.20+(mobile?0:.08);
-      if (score >= best) continue;
-      this.active = {animal,sighting:{id:animal.id,kind:animal.kind,screen:[sx,sy],fled:animal.alerted,pursuit,
-        settled:pursuit?Math.abs(sx)<.30&&Math.abs(sy+.04)<.34:Math.abs(sx)<.67&&Math.abs(sy+.04)<.72}};
-      best = score;
+      offer({animal,sighting:{id:animal.id,kind:animal.kind,screen:[sx,sy],fled:animal.alerted,pursuit,
+        settled:pursuit?Math.abs(sx)<.30&&Math.abs(sy+.04)<.34:Math.abs(sx)<.67&&Math.abs(sy+.04)<.72}},score);
     }
+    this.nearby.sort((a,b)=>a.score-b.score);
+    this.active=this.nearby[0]?.candidate;
   }
 
   private wander(animal:Animal,time:number) {
@@ -591,14 +594,27 @@ export class ShallowLife {
 
   get target() { return this.active?.sighting; }
 
-  collect(time: number) {
-    const picked=this.active;
-    if(!picked)return undefined;
-    this.active=undefined;
+  secondary(limit:number,allowed:(target:Sighting)=>boolean) {
+    const sightings:Sighting[]=[];
+    if(!this.active?.sighting.settled||limit===0)return sightings;
+    for(const {candidate:{sighting}} of this.nearby.slice(1)){
+      const [x,y]=sighting.screen;
+      if(!sighting.settled||Math.hypot(x,y)>.43||!allowed(sighting))continue;
+      sightings.push(sighting);
+      if(sightings.length>=limit)break;
+    }
+    return sightings;
+  }
+
+  collect(time:number,targetId=this.active?.sighting.id,persist=true) {
+    const index=this.nearby.findIndex(({candidate})=>candidate.sighting.id===targetId);
+    if(index<0)return undefined;
+    const [{candidate:picked}]=this.nearby.splice(index,1);
+    if(this.active===picked)this.active=undefined;
     const {id,kind,fled}=picked.sighting;
     this.lastCaught=id;
     this.claimed.add(id);
-    this.persistDepletion(id,kind==='crab'||kind==='scallop'||kind==='fish'?300:720);
+    if(persist)this.persistDepletion(id,kind==='crab'||kind==='scallop'||kind==='fish'?300:720);
     if(picked.animal){
       this.recentScares.delete(id);
       const animal=picked.animal;

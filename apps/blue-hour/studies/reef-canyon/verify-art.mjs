@@ -160,6 +160,35 @@ import {surfaceHeight as waveAt} from './surface-view';
   renderer.advance(base+2.55,view);
   return {offered,early,caught:life.lastCaught===id,hidden:!rr.fish[0].visible};
 };
+(window as any).__inspectJellyCatch=()=>{
+  paused=true;
+  const life=renderer.shallow as any,rr=renderer as any,controller=shore as any;
+  const base=t+45;
+  const stocked=rr.jellies.specimens.filter((item:any)=>item.site===0);
+  const ids=['j:0:0:0','j:0:0:1'];
+  const project=controller.project;
+  let twoRings=false,early=false;
+  try{
+    for(let step=0;step<=44;step++){
+      const when=base+step*.05;
+      renderer.advance(when,view);
+      const first=stocked[0].group.position,second=stocked[1].group.position;
+      const center=first.clone().lerp(second,.45);
+      view.pos=[center.x,center.y,center.z+.8];
+      renderer.advance(when,view);
+      const candidates=life.fish.filter((item:any)=>ids.includes(item.id));
+      controller.project=(point:any)=>{
+        const index=candidates.findIndex((item:any)=>item.point===point);
+        return index===-1?[1.45,0,1]:[(index-.5)*.23,0,1];
+      };
+      shore.update(when,.05,.7,0,true,false);
+      if(step<30)early||=ids.some(id=>!!log.depleted[id]);
+      twoRings||=!document.querySelector<HTMLElement>('.target-ring')!.hidden;
+    }
+  }finally{controller.project=project;}
+  renderer.advance(base+2.3,view);
+  return {twoRings,early,caught:ids.filter(id=>!!log.depleted[id]),hidden:stocked.slice(0,2).filter((item:any)=>!item.group.visible).length};
+};
 (window as any).__inspectArt=(kind:string, side:number, close:boolean)=>{
   paused=true;t=3.2;
   document.querySelector<HTMLButtonElement>('#swim-guide')!.hidden=true;
@@ -674,7 +703,12 @@ let turnTrial:{origin:any;eye:any;heading:number;start:number;path:any}|undefine
   for(let i=0;i<(step===0?12:1);i++)renderer.advance(time,view);
   renderer.render(view,time,false);
   document.querySelector('#depth')!.textContent=(9-eye.y).toFixed(1)+' m';
-  return {turn,turnStep,flex:rig.turnFlex,translation:p.distanceTo(origin),state:octopus.state};
+  const wrists=rig.joints.map((arm:any)=>Array.from({length:5},(_,index)=>{
+    const at=index+2,joint=arm[at];
+    const before=joint.point.clone().sub(arm[at-1].point);
+    return before.angleTo(arm[at+1].point.clone().sub(joint.point));
+  }));
+  return {turn,turnStep,flex:rig.turnFlex,translation:p.distanceTo(origin),state:octopus.state,wrists};
 };
 (window as any).__trackSediment=()=>{
   const dust=(renderer as any).sediment;
@@ -993,6 +1027,13 @@ try{
       return route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0].text});
     return route.continue();
   });
+  if(args.includes('--harvest'))await page.addInitScript(()=>{
+    const key='blue-hour.snorkel.v1';
+    if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({
+      version:3,score:1070,tasks:3,task:'mixed',assigned:true,guideSeen:true,ranks:{familiarity:1},
+      totals:{crab:0,scallop:0},catches:{mixed:[],trail:[],single:[]},
+    }));
+  });
   await page.goto(origin.href);
   await page.waitForFunction(()=>document.body.dataset.ready==='true');
   if(args.includes('--harvest')){
@@ -1008,6 +1049,16 @@ try{
       await page.mouse.up();
       await page.waitForTimeout(300);
     }
+    const pad=await page.locator('#swim-pad').boundingBox();
+    await page.mouse.move(pad.x+pad.width/2,pad.y+pad.height/2);
+    await page.mouse.down();
+    await page.mouse.move(pad.x+pad.width/2,pad.y+pad.height/2-20);
+    await page.waitForTimeout(290);
+    assert.equal(await page.locator('body').getAttribute('data-sprint'),'false');
+    await page.mouse.move(pad.x+pad.width/2,pad.y+pad.height/2-46);
+    await page.waitForFunction(()=>document.body.dataset.sprint==='true');
+    await page.mouse.up();
+    await page.waitForFunction(()=>document.body.dataset.sprint==='false');
     const initial=await position();
     await pushPad(0,-34);
     assert((await position())[2]<initial[2]-.2,'up on the round stick moves forward');
@@ -1064,7 +1115,10 @@ try{
     assert(fish.offered==='f1'&&!fish.early&&fish.caught&&fish.hidden,JSON.stringify(fish));
     assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('blue-hour.snorkel.v1')).totals.fish),1);
     assert.deepEqual(errors,[]);
-    console.log('Verified persistent dives, visible long escapes, and collecting during pursuit.');
+    const jelly=await page.evaluate(()=>window.__inspectJellyCatch());
+    assert(jelly.twoRings&&!jelly.early&&jelly.caught.length===2&&jelly.hidden===2,JSON.stringify(jelly));
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('blue-hour.snorkel.v1')).totals.jelly),2);
+    console.log('Verified sprint input, persistent dives, escapes, fish and parallel jellyfish locks.');
   }else if(args.includes('--octopus-sequence')){
     await page.setViewportSize({width:800,height:480});
     const encoder=spawn('ffmpeg',['-hide_banner','-loglevel','error','-y','-f','image2pipe','-framerate','25',
@@ -1288,6 +1342,9 @@ try{
     assert(reversing>=32&&reversing<=54,'a U-turn visibly takes time and completes');
     assert(turns.every(item=>Math.abs(item.turnStep)<.087),'orientation changes by at most 5 degrees in 40 ms');
     assert(turns.some(item=>Math.abs(item.flex)>.70),'mantle and arms bend through the turn');
+    const wristMotion=turns.map(item=>item.wrists);
+    assert(wristMotion.some(frame=>frame.some((arm,a)=>arm.filter((angle,j)=>
+      Math.abs(angle-wristMotion[0][a][j])>.07).length>=2)), 'multiple proximal joints bend through the turn');
     assert(turns.slice(0,18).every(item=>item.translation<.21),'the animal brakes while turning');
     assert.deepEqual(errors,[]);
     console.log('Captured continuous octopus reversal',reversing*.04);
