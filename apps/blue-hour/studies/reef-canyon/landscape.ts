@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {bedHeight, bedVertex, floorStep, shallowSite, tileSize, oasisForTile} from './open-water';
+import {bedHeight, bedVertex, floorStep, shallowSite, tileSize, hash, oasisForTile, type Oasis} from './open-water';
 import {profileSize,reefProfiles} from './reef-profiles';
 import {Octree} from 'three/examples/jsm/math/Octree.js';
 import {mergeGeometries, mergeVertices} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -131,18 +131,72 @@ const splitStones:typeof ringStones=[
  [4.8,1.2,2.65,2.7,3.75,-.5], [5.5,-4.0,2.35,1.75,2.5,.4],
 ];
 
+const ridgeStones:typeof ringStones=[
+ [-5.1,-2.0,3.4,2.55,2.35,.33], [.2,-3.2,3.1,3.35,2.65,-.42], [4.4,-.9,2.8,1.8,2.1,.28],
+];
+const outcropStones:typeof ringStones=[
+ [-3.6,-1.8,3.45,2.8,2.8,.3], [.7,2.8,2.7,1.8,2.1,-.45], [5.25,-2.6,1.8,1.3,2.0,.6],
+];
+const layouts={ring:ringStones,split:splitStones,ridge:ridgeStones,outcrop:outcropStones};
+
+export function reefRefuge(site:Oasis){
+ const [u,v]=site.layout==='ring'?[-1.6,-2.0]:[-1.95,-.45];
+ const c=Math.cos(site.turn),s=Math.sin(site.turn);
+ const x=site.x+u*c-v*s,z=site.z+u*s+v*c;
+ return rockField(x,floorAt(x,z)+.42,z)>.37?{x,z,turn:site.turn}:site;
+}
+
+type AttachmentKind='abalone'|'urchin'|'anemone';
+export type ReefAttachment={kind:AttachmentKind;slot:number;point:TT.Vector3;normal:TT.Vector3;turn:number;size:number};
+
+function reefAttachments(site:Oasis,solids:Solid[],pieces:TT.BufferGeometry[],material:TT.Material){
+ const output:ReefAttachment[]=[];
+ const ray=new T.Raycaster(),out=new T.Vector3();
+ const specimens=pieces.map(geometry=>new T.Mesh(geometry,material));
+ const {tx,tz}=site;
+ const start=Math.floor(hash(tx+31,tz-81)*solids.length);
+ for(const [patch,kind] of (['abalone','urchin','anemone'] as const).entries()){
+  const current=hash(tx*19+patch,tz*23-29);
+  if(current<.19&&patch!==start%3)continue;
+  const count=kind==='urchin'?2+Number(current>.63):1+Number(current>.40);
+  for(let i=0;i<count;i++){
+   for(let attempt=0;attempt<6;attempt++){
+    const index=(start+patch+Math.floor(attempt/3))%solids.length;
+    const solid=solids[index];
+    const inner=Math.atan2(site.z-solid.center.z,site.x-solid.center.x);
+    const face=inner+(kind==='anemone'?Math.PI:0)+(attempt%3-1)*.49+(i-1)*.44;
+    const height=(kind==='anemone'?.73:kind==='abalone'?.20:.045)+.08*(attempt%3);
+    out.set(Math.cos(face),height,Math.sin(face)).normalize();
+    ray.set(new T.Vector3().copy(solid.center).addScaledVector(out,10),out.clone().negate());
+    const hit=ray.intersectObject(specimens[index],false)[0];
+    if(!hit?.face)continue;
+    const normal=(hit.normal??hit.face.normal).clone().normalize(),point=hit.point;
+    if(point.y-floorAt(point.x,point.z)<.17||normal.y<(kind==='anemone'?.34:-.28)
+      ||output.some(other=>other.point.distanceToSquared(point)<.27))continue;
+    const front=point.clone().addScaledVector(normal,.23);
+    if(rockField(front.x,front.y,front.z)<-.04)continue;
+    const size=.75+.26*hash(tx*11+patch*7+i,tz-191);
+    output.push({kind,slot:patch*5+i,point,normal,size,turn:face+i*.61});
+    break;
+   }
+  }
+ }
+ return output;
+}
+
 export function makeOasisReef(tx:number,tz:number,material:TT.Material){
  const site=oasisForTile(tx,tz);
  if(!site)return;
  const c=Math.cos(site.turn),s=Math.sin(site.turn);
  const seed=(Math.imul(tx,173)^Math.imul(tz,283))>>>0;
- const layout=site.ring?ringStones:splitStones;
- const solids=layout.map(([x,z,w,h,depth,yaw],i)=>
-  rockSolid(site.x+x*c-z*s,site.z+x*s+z*c,w,h,depth,yaw-site.turn,seed%91+i));
+ const layout=layouts[site.layout];
+ const solids=layout.map(([x,z,w,h,depth,yaw],i)=>{
+  const weathering=.77+.42*hash(tx*31+i,tz-417);
+  return rockSolid(site.x+x*c-z*s,site.z+x*s+z*c,w,h*weathering,depth,yaw-site.turn,seed%91+i);
+ });
  const pieces=solids.map((rock,i)=>rockMesh(rock,seed%97+i,8));
  const bounds=pieces.map(piece=>piece.boundingBox!);
  const geometry=mergeGeometries(pieces)!;
- pieces.forEach(piece=>piece.dispose());
  geometry.computeBoundingBox();geometry.computeBoundingSphere();
  const mesh=new T.Mesh(geometry,material);
  mesh.castShadow=mesh.receiveShadow=true;
@@ -150,7 +204,9 @@ export function makeOasisReef(tx:number,tz:number,material:TT.Material){
  const id=reefKey(tx,tz);
  const tile:ReefTile={solids,mesh,bounds};
  reefTiles.set(id,tile);
- return {mesh,release:()=>{reefTiles.delete(id);tile.tree?.clear();geometry.dispose();}};
+ const attachments=reefAttachments(site,solids,pieces,material);
+ pieces.forEach(piece=>piece.dispose());
+ return {mesh,attachments,release:()=>{reefTiles.delete(id);tile.tree?.clear();geometry.dispose();}};
 }
 export function swimmerExtent(geometry:TT.BufferGeometry,stroke:number) {
  const sphere=geometry.boundingSphere!;

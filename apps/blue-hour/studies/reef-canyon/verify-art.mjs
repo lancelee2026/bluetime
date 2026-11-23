@@ -55,14 +55,14 @@ import {oasisForTile,sectorPlants,shallowSite,shoreEntry} from './open-water';
 import {firstEelBed} from './reef-discoveries';
 import {jellySites} from './moon-jellies';
 import {surfaceHeight as waveAt} from './surface-view';
-(window as any).__aimForHarvest=(kind:string,index:number,source?:'instance'|'animal')=>{
+(window as any).__aimForHarvest=(kind:string,index:number,source?:'instance'|'animal',prefix?:string)=>{
   const life=renderer.shallow as any;
   const animals=life.animals.filter((a:any)=>a.kind===kind&&!a.collected).map((a:any)=>({
     id:a.id,point:[a.origin.x,a.origin.y+.13,a.origin.z],
   }));
   const specimens=Array.from(life.specimens.values()).flatMap((tile:any)=>[...tile])
     .filter((a:any)=>a.kind===kind&&a.visible&&(kind!=='coral'||!a.id.includes(':')));
-  const candidates=(source==='instance'?specimens:source==='animal'?animals:[...specimens,...animals]).slice(index);
+  const candidates=(source==='instance'?specimens:source==='animal'?animals:[...specimens,...animals]).filter(target=>!prefix||target.id.startsWith(prefix)).slice(index);
   for(const target of candidates){
     const [x,y,z]=target.point;
     for(let side=0;side<12;side++){
@@ -768,7 +768,9 @@ let turnTrial:{origin:any;eye:any;heading:number;start:number;path:any}|undefine
         return point.z>arm[0].point.z+.075;
       }).length;
       const sectionsNow=sections.map((measure:any)=>measure()).sort((a:number,b:number)=>a-b);
-      swimming.push({width,trailing,swept,section:sectionsNow[Math.floor(sectionsNow.length/2)],
+      const proximal=rig.joints.filter((arm:any)=>arm.slice(4,13).every((joint:any,j:number)=>
+        joint.point.z-arm[j+3].point.z>=.26*joint.point.distanceTo(arm[j+3].point))).length;
+      swimming.push({width,trailing,swept,proximal,glide:rig.glide,section:sectionsNow[Math.floor(sectionsNow.length/2)],
         pace:Math.hypot(current.x-prior.x,current.z-prior.z)/.04});
     }
   }
@@ -992,7 +994,9 @@ let turnTrial:{origin:any;eye:any;heading:number;start:number;path:any}|undefine
 (window as any).__inspectOasis=(tx:number,tz:number)=>{
   paused=true;
   const site=oasisForTile(tx,tz)!;
-  const {x,z,turn,ring}=site,c=Math.cos(turn),sn=Math.sin(turn);
+  const {x,z,turn,layout,den:inhabited}=site,c=Math.cos(turn),sn=Math.sin(turn);
+  const ring=layout==='ring';
+  const outline={ring:[-4.3,-4],split:[-4.8,-.9],ridge:[-5.1,-2],outcrop:[-3.6,-1.8]}[layout];
   const point=(u:number,v:number,height:number):[number,number,number]=>{
     const wx=x+c*u-sn*v,wz=z+sn*u+c*v;
     return [wx,floorAt(wx,wz)+height,wz];
@@ -1009,12 +1013,12 @@ let turnTrial:{origin:any;eye:any;heading:number;start:number;path:any}|undefine
   const rr=renderer as any;
   const reef=rr.underwaterScene.children.flatMap((tile:any)=>tile.children).find((m:any)=>
     m.name==='oasis-reef'&&m.geometry.boundingBox.containsPoint(new T.Vector3(x,floorAt(x,z),z)));
-  const wall=ring?point(-4.3,-4,.8):point(-4.8,-.9,.8);
+  const wall=point(...outline,.8);
   const visibleBefore=reef.visible;
   let passage=0;
   for(let i=0;i<=18;i++){
     const dist=i*.43;
-    const open=ring?point(-dist,0,1.35):point(0,dist,1.35);
+    const open=ring?point(-dist,0,1.35):layout==='outcrop'?point(dist,0,1.35):point(0,dist,1.35);
     passage=Math.max(passage,meshClearance(open,.95));
   }
   const stone=rockField(...wall);
@@ -1028,21 +1032,39 @@ let turnTrial:{origin:any;eye:any;heading:number;start:number;path:any}|undefine
   const clearSwimmers=[turtle,...dolphins].every((swimmer:any)=>
     rockField(swimmer.position.x,swimmer.position.y,swimmer.position.z)>=0);
   const octopusNear=Math.hypot(octopus.group.position.x-x,octopus.group.position.z-z);
-  const close=point(ring?-2.9:0,ring?0:2.9,1.05);
-  for(let i=1;i<=190;i++)octopus.update(18+i*.055,close,1);
+  const before=octopus.group.position.clone();
+  const body:[number,number,number]=[before.x,before.y+.42,before.z];
+  const approaches=Array.from({length:8},(_,i)=>{
+    const direction=turn+Math.PI*.5+i*Math.PI/4;
+    const close:[number,number,number]=[before.x+Math.cos(direction)*2.75,before.y+1.25,before.z+Math.sin(direction)*2.75];
+    return close;
+  }).filter(close=>!blocksCaptureView(close,body)&&meshClearance(close,.85)<.01);
+  let close=approaches[0];
+  if(inhabited&&close)for(let i=1;i<=295;i++)octopus.update(18+i*.050,close,1);
   const den=octopus.group.position;
-  const sheltered=octopus.state==='sheltered'&&blocksCaptureView(close,[den.x,den.y+.42,den.z]);
-  const hideDistance=Math.hypot(den.x-x,den.z-z);
+  const sheltered=inhabited&&!!close&&octopus.state==='sheltered'&&blocksCaptureView(close,[den.x,den.y+.42,den.z]);
+  const hideDistance=den.distanceTo(before);
+  const members=reef.parent.children.filter((mesh:any)=>mesh.userData.reefSpecimen);
+  const resources=members.map((mesh:any)=>mesh.userData.reefSpecimen);
+  const planted=members.every((mesh:any)=>mesh.position.y-floorAt(mesh.position.x,mesh.position.z)>.1
+    &&meshClearance(mesh.position.toArray(),.11)>.02);
+  const groups=Array.from((renderer.shallow as any).specimens.values()).flatMap((tile:any)=>[...tile]);
+  const registered=resources.every((id:string)=>groups.some((entry:any)=>entry.id===id));
   let disposed=false;
   reef.geometry.addEventListener('dispose',()=>{disposed=true;});
   renderer.advance(35,shoreEntry());
   const released=disposed&&rockField(...wall)>.1;
   renderer.advance(37,view);
   const restored=Math.abs(rockField(...wall)-stone)<.00001;
-  const report={ring,stone,visibleBefore,passage,wallBlocks,bumpDistance,turtleNear,podNear,octopusNear,
-    clearSwimmers,sheltered,hideDistance,released,restored,loading,tiles:renderer.loadedTiles,triangles:renderer.triangles};
+  const report={layout,inhabited,stone,visibleBefore,passage,wallBlocks,bumpDistance,turtleNear,podNear,octopusNear,
+    resources,planted,registered,clearSwimmers,sheltered,hideDistance,released,restored,loading,tiles:renderer.loadedTiles};
   renderer.render(view,37,false);
   return report;
+};
+(window as any).__resumeOasisCatch=()=>{
+  const aim=(window as any).__aimForHarvest('abalone',0,'instance','b:-10:1:');
+  paused=false;wake();
+  return aim;
 };
 (window as any).__startEelApproach=()=>{
   const rr=renderer as any;
@@ -1082,7 +1104,7 @@ try{
       return route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0].text});
     return route.continue();
   });
-  if(args.includes('--harvest'))await page.addInitScript(()=>{
+  if(args.includes('--harvest')||args.includes('--oases'))await page.addInitScript(()=>{
     const key='blue-hour.snorkel.v1';
     if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({
       version:3,score:1070,tasks:3,task:'mixed',assigned:true,guideSeen:true,ranks:{familiarity:1},
@@ -1093,20 +1115,28 @@ try{
   await page.waitForFunction(()=>document.body.dataset.ready==='true');
   if(args.includes('--oases')){
     const reports=[];
-    for(const [tx,tz] of [[6,-5],[-6,-3],[7,8],[-9,2]]){
+    for(const [tx,tz] of [[-10,-9],[-10,-3],[-10,-1],[-10,1],[-10,3],[-3,8]]){
       const result=await page.evaluate(([tx,tz])=>window.__inspectOasis(tx,tz),[tx,tz]);
       await page.screenshot({path:resolve(evidence,'reef-'+tx+'-'+tz+'.png')});
       reports.push(result);
     }
     await writeFile(resolve(evidence,'checks.json'),JSON.stringify(reports,null,2));
-    assert(reports.some(report=>report.ring)&&reports.some(report=>!report.ring),JSON.stringify(reports));
+    assert.equal(new Set(reports.map(report=>report.layout)).size,4);
+    assert.equal(new Set(reports.flatMap(report=>report.resources.map(id=>id[0]))).size,3);
     for(const report of reports){
       assert(report.visibleBefore&&report.stone<-.10&&report.wallBlocks&&report.bumpDistance>.15,JSON.stringify(report));
-      assert(report.passage<.04&&report.released&&report.restored,JSON.stringify(report));
-      assert(report.turtleNear<12&&report.podNear<64&&report.octopusNear<1&&report.clearSwimmers,JSON.stringify(report));
-      assert(report.sheltered&&report.hideDistance>1.1,JSON.stringify(report));
+      if(report.layout==='ring'||report.layout==='split')assert(report.passage<.04,JSON.stringify(report));
+      assert(report.released&&report.restored&&report.planted&&report.registered,JSON.stringify(report));
+      assert(report.turtleNear<12&&report.podNear<74&&report.clearSwimmers,JSON.stringify(report));
+      if(report.inhabited)assert(report.octopusNear<3.5&&report.sheltered&&report.hideDistance>1.1,JSON.stringify(report));
+      else assert(report.octopusNear>9,JSON.stringify(report));
       assert.equal(report.tiles,49);
     }
+    await page.evaluate(()=>window.__inspectOasis(-10,1));
+    const collected=await page.evaluate(()=>window.__resumeOasisCatch());
+    assert(collected?.startsWith('b:'));
+    await page.waitForFunction(id=>document.body.dataset.lastCaught===id,collected,{timeout:12000});
+    assert(await page.evaluate(id=>JSON.parse(localStorage.getItem('blue-hour.snorkel.v1')).depleted[id]>Date.now(),collected));
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify(reports,null,2));
   }else if(args.includes('--harvest')){
@@ -1498,6 +1528,8 @@ try{
     const mantle=octopus.swimming.map(frame=>frame.width);
     assert(Math.max(...mantle)-Math.min(...mantle)>.019,'the living mantle changes shape during a jet');
     assert(Math.max(...octopus.swimming.map(frame=>frame.pace))>1.5,'the retreat accelerates in pulses');
+    const jetFrames=octopus.swimming.filter(frame=>frame.pace>1.1&&frame.glide>.93);
+    assert(jetFrames.length>=5&&jetFrames.every(frame=>frame.proximal===8),'all eight proximal arms trail in the jet');
     const sections=octopus.swimming.filter(frame=>frame.pace>1.1).map(frame=>frame.section);
     assert(octopus.sections>=6&&sections.every(section=>section>1.10),'the middle of the rendered arms keeps thickness during a jet');
     const beds=[];

@@ -7,7 +7,7 @@ import {ShallowLife} from './shallow-life';
 import * as T from 'three';import type * as TT from '../../node_modules/@types/three/index';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {coldSmokeTextures} from './cold-smoke-materials';
-import {terrain,makeOasisReef,centerAt,sandFloor,rockField,movingVolumes,decorVolumes,steerAboveReef,swimmerExtent,swimmerBelowSurface} from './landscape';
+import {terrain,makeOasisReef,reefRefuge,centerAt,sandFloor,rockField,movingVolumes,decorVolumes,steerAboveReef,swimmerExtent,swimmerBelowSurface} from './landscape';
 import {kelpGeometry,meadowGeometry} from './ecology';
 import {SeaLife, reefFishStroke, shoalStroke} from './sea-life';
 import {cucumberPose} from './cucumber-pose';
@@ -171,16 +171,8 @@ export class CanyonRenderer{
    mesh.castShadow=mesh.receiveShadow=true;
    return mesh;
   },poseCucumber);
-  const registerReef=(id:string,kind:'coral'|'abalone'|'anemone'|'urchin',mesh:TT.Mesh,normal:TT.Vector3)=>{
-   const reach=kind==='coral'?.23:kind==='anemone'?.16:.10;
-   const center=mesh.position.clone().addScaledVector(normal,reach);
-   this.shallow.register(id,kind,[center.x,center.y,center.z],visible=>{
-    mesh.userData.harvested=!visible;
-    mesh.visible=visible;
-   });
-  };
-  this.discoveries.attached.forEach(({kind,mesh,normal},i)=>registerReef(catchCodes[kind]+(i+30),kind,mesh,normal));
-  this.anemones.specimens.forEach(({mesh,normal,rock})=>registerReef('a'+(rock+30),'anemone',mesh,normal));
+  this.discoveries.attached.forEach(({kind,mesh,normal},i)=>this.registerReef(catchCodes[kind]+(i+30),kind,mesh,normal));
+  this.anemones.specimens.forEach(({mesh,normal,rock})=>this.registerReef('a'+(rock+30),'anemone',mesh,normal));
   this.underwaterScene.add(this.sediment.mesh);
   const octopusSkin=this.material(0xffffff,.79);
   const octopusRim=this.material(0xffffff,.73),octopusFeatures=this.material(0xffffff,.50);
@@ -456,6 +448,13 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
     group.add(reef.mesh);
     this.floorCasters.add(reef.mesh);
     releases.push(()=>{this.floorCasters.delete(reef.mesh);reef.release();});
+    for(const site of reef.attachments){
+     const {mesh,release}=site.kind==='anemone'?this.anemones.mount(site,group):this.discoveries.mountShell(site,group);
+     const id=catchCodes[site.kind]+':'+tx+':'+tz+':'+site.slot;
+     mesh.userData.reefSpecimen=id;
+     releases.push(this.registerReef(id,site.kind,mesh,site.normal));
+     releases.push(release);
+    }
    }
    const groups=new Map<HabitatKind,{matrix:TT.Matrix4;scale:number;variety:number;slot:number;obstacle?:typeof decorVolumes[number]}[]>();
    const plants=sectorPlants(tx,tz);
@@ -706,6 +705,14 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
   ]);
   this.gpu.compile(this.scene,this.camera);
  }
+ private registerReef(id:string,kind:'coral'|'abalone'|'anemone'|'urchin',mesh:TT.Mesh,normal:TT.Vector3){
+   const reach=kind==='coral'?.23:kind==='anemone'?.16:.10;
+   const center=mesh.position.clone().addScaledVector(normal,reach);
+   return this.shallow.register(id,kind,[center.x,center.y,center.z],visible=>{
+    mesh.userData.harvested=!visible;
+    mesh.visible=visible;
+   });
+ }
  advance(t:number,v:View){
   const [eyeX,,eyeZ]=v.pos;
   this.ocean.update(eyeX,eyeZ);
@@ -718,10 +725,10 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
   const octopusPosition=this.octopus.group.position;
   const awayFromOctopus=Math.hypot(octopusPosition.x-eyeX,octopusPosition.z-eyeZ)>20;
   if(awayFromOctopus&&(!octopusSite||Math.hypot(octopusSite.x-eyeX,octopusSite.z-eyeZ)>29)){
-   const next=nearestOasis(eyeX,eyeZ,site=>Math.hypot(site.x-eyeX,site.z-eyeZ)<29);
+   const next=nearestOasis(eyeX,eyeZ,site=>site.den&&Math.hypot(site.x-eyeX,site.z-eyeZ)<29);
    if(next?.x!==octopusSite?.x||next?.z!==octopusSite?.z){
     this.octopusOasis=next;
-    this.octopus.setHome(next);
+    this.octopus.setHome(next?reefRefuge(next):undefined);
    }
   }
   this.octopus.update(t,v.pos,this.quality);

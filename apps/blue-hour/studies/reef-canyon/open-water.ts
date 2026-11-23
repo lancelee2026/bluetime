@@ -21,7 +21,8 @@ function field(x: number, z: number) {
 }
 
 export const shallowSite = { x: 0.8, z: 38, waterline: 9 } as const;
-export type Oasis = {tx:number;tz:number;x:number;z:number;turn:number;ring:boolean;dolphins:boolean};
+export type ReefLayout='ring'|'split'|'ridge'|'outcrop';
+export type Oasis = {tx:number;tz:number;x:number;z:number;turn:number;layout:ReefLayout;den:boolean;dolphins:boolean};
 export function authoredWaters(x:number,z:number){
   return Math.abs(x)<47&&z>-126&&z<63;
 }
@@ -31,8 +32,10 @@ export function oasisForTile(tx:number,tz:number):Oasis|undefined {
   const x=tx*tileSize+13+6*hash(tx+801,tz-495);
   const z=tz*tileSize+13+6*hash(tx-907,tz+331);
   if(authoredWaters(x,z))return;
-  return {tx,tz,x,z,turn:hash(tx+507,tz+683)*Math.PI*2,
-    ring:hash(tx-231,tz+808)<.55,dolphins:hash(tx+316,tz-937)<.58};
+  const shape=hash(tx-231,tz+808);
+  const layout:ReefLayout=shape<.17?'ring':shape<.39?'split':shape<.73?'ridge':'outcrop';
+  return {tx,tz,x,z,turn:hash(tx+507,tz+683)*Math.PI*2,layout,
+    den:(layout==='ring'||layout==='split')&&hash(tx+192,tz+731)<.40,dolphins:hash(tx+316,tz-937)<.58};
 }
 
 export function nearestOasis(x:number,z:number,accept:(site:Oasis)=>boolean){
@@ -235,8 +238,9 @@ export function sectorPlants(tx: number, tz: number): HabitatPlant[] {
   const oasis=oasisForTile(tx,tz);
   if(oasis){
     for(let i=0;i<5;i++){
-      const yaw=oasis.turn+i*Math.PI*2/5+.3;
-      const radius=9+.85*hash(tx*11+i,tz+453);
+      const bank=i<3?-.85:1.63;
+      const yaw=oasis.turn+bank+.66*hash(tx*11+i,tz+453);
+      const radius=7.6+3.3*hash(tx+i*13,tz-765);
       plants.push({x:oasis.x+radius*Math.cos(yaw),z:oasis.z+radius*Math.sin(yaw),
         kind:i%2===0?'kelp':'branching',scale:i%2===0?1.2:.88,turn:yaw,variety:i%3});
     }

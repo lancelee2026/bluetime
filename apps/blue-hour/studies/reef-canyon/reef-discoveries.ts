@@ -1,7 +1,7 @@
 import * as T from 'three';
 import type * as TT from '../../node_modules/@types/three/index';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { floorAt, rockField, rockSpecs } from './landscape';
+import { floorAt, rockField, rockSpecs, type ReefAttachment } from './landscape';
 import type { ShallowLife } from './shallow-life';
 import { tileSize } from './open-water';
 
@@ -110,7 +110,7 @@ export class ReefDiscoveries {
   sheltered=0;
   nearestExposure=-1;
 
-  constructor(scene:TT.Object3D,terrain:TT.Group,shells:Record<ShellKind,ShellModel>,
+  constructor(scene:TT.Object3D,terrain:TT.Group,private readonly shells:Record<ShellKind,ShellModel>,
       eelGeometry:TT.BufferGeometry,eelMaterial:TT.MeshStandardMaterial,eelDepth:TT.MeshDepthMaterial){
     const ray=new T.Raycaster();
     for(const [id,[x,z,,height]] of rockSpecs.entries()){
@@ -137,6 +137,20 @@ export class ReefDiscoveries {
     this.eels.receiveShadow=true;this.eels.castShadow=true;
     this.eels.customDepthMaterial=eelDepth;
     scene.add(this.eels);
+  }
+
+  mountShell(site:ReefAttachment,group:TT.Group){
+    if(site.kind==='anemone')throw new Error('Anemones use their own rig');
+    const model=this.shells[site.kind],mesh=new T.Mesh(model.geometry,model.material);
+    mesh.position.copy(site.point).addScaledVector(site.normal,site.kind==='urchin'?-.023:-.010);
+    mesh.quaternion.setFromUnitVectors(up,site.normal);
+    mesh.rotateY(site.turn);
+    mesh.scale.setScalar(site.size);
+    mesh.castShadow=mesh.receiveShadow=true;
+    group.add(mesh);
+    const specimen={kind:site.kind,mesh,normal:site.normal};
+    this.attached.push(specimen);
+    return {mesh,release:()=>{this.attached.splice(this.attached.indexOf(specimen),1);}};
   }
 
   addSandBed(tx:number,tz:number,group:TT.Group) {
@@ -183,7 +197,9 @@ export class ReefDiscoveries {
     this.lastTime=t;
     this.eye.set(...position);
     for(const {mesh} of this.attached){
-      mesh.visible=!mesh.userData.harvested&&mesh.position.distanceToSquared(this.eye)<30**2;
+      const distance=mesh.position.distanceToSquared(this.eye);
+      mesh.visible=!mesh.userData.harvested&&distance<30**2;
+      mesh.castShadow=distance<19**2;
     }
     let count=0,nearest=Infinity;
     this.exposed=this.sheltered=0;this.nearestExposure=-1;

@@ -241,7 +241,6 @@ export class ReefOctopus {
             +flight*flex*(.052+.064*Math.sin(lag-.7));
           joint.settled.set(x,y,z);
           joint.point.copy(joint.settled);
-          this.sweepArm(joint.point,j,a);
         }
         // Integrate bend along the tapered wrist. The bend moves outward as
         // the pad lifts; during a jet each wrist feeds into the wake behind it.
@@ -249,27 +248,37 @@ export class ReefOctopus {
         const start=arm[7].point,prev=arm[6].point;
         const measured=Math.atan2(start.x-prev.x,start.z-prev.z);
         const bearing=direction+Math.atan2(Math.sin(measured-direction),Math.cos(measured-direction));
-        const yawToWake=-bearing;
         for(let j=8;j<jointCount;j++){
           const u=(j-7)/(jointCount-1-7),joint=arm[j],last=arm[j-1];
           const phase=(cycle-u*.23)%1;
           const lift=Math.sin(Math.PI*smooth(phase,.08,.61))**2;
           const curl=side*(1.6+1.1*Math.sin(a*2.3)+1.25*Math.cos(phase*2*Math.PI));
           const arc=bearing+curl*u*u;
-          const follow=smooth(u,0,.62)*flight;
-          const flow=bearing+yawToWake*follow+(arc-bearing)*(1-follow*.89)
-            +follow*(.39*Math.sin(this.flowPhase*.68-u*3.5+a)-this.turnFlex*.23);
           const stride=joint.rest.distanceTo(last.rest)*reach;
           joint.settled.copy(last.settled);
           joint.settled.x+=stride*Math.sin(arc);
           joint.settled.z+=stride*Math.cos(arc);
-          const x=last.point.x+stride*Math.sin(flow),z=last.point.z+stride*Math.cos(flow);
+          const x=last.point.x+stride*Math.sin(arc),z=last.point.z+stride*Math.cos(arc);
           const ground=floorAt(position.x+c*x+s*z,position.z+c*z-s*x)-base;
           const pad=joint.rest.y+ground;
           const raised=.095*lift*Math.sin(u*Math.PI*.82)+.035*u*u*(1+Math.sin(a+phase*6));
-          const y=(pad+raised)*(1-flight)+(start.y+.055*u+.061*Math.sin(this.flowPhase*.71-2.8*u+a)*u)*flight;
-          joint.point.set(x,T.MathUtils.lerp(start.y,y,smooth(u,0,.49)),z);
+          joint.point.set(x,T.MathUtils.lerp(start.y,pad+raised,smooth(u,0,.49)),z);
           joint.settled.y=joint.point.y;
+        }
+        const tow=smooth(flight,.09,.89);
+        if(tow>0){
+          // Each segment follows the preceding one from the web into the wake.
+          const stream=this.other.copy(arm[0].point);
+          for(let j=1;j<jointCount;j++){
+            const u=j/(jointCount-1),joint=arm[j],last=arm[j-1];
+            const wave=this.flowPhase*.75-5*u+a*.77;
+            const fan=(outwardX*.46+origin.x*.22)*Math.exp(-u*7);
+            const bend=.17*Math.sin(wave)*(.28+.72*u)-this.turnFlex*.24*smooth(u,0,.62);
+            const rise=.13*Math.cos(wave-.57)+.14*Math.sin(u*Math.PI);
+            this.normal.set(fan+bend,rise,1).normalize();
+            stream.addScaledVector(this.normal,joint.rest.distanceTo(last.rest)*reach);
+            joint.point.lerp(stream,tow*smooth(j,0,3));
+          }
         }
       };
       const previous=this.reach[a];
@@ -318,6 +327,8 @@ export class ReefOctopus {
           const prev=arm[j-1];
           const wanted=j>7?joint.rest.distanceTo(prev.rest)*this.reach[a]:joint.settled.distanceTo(prev.settled);
           this.offset.subVectors(p,prev.point);
+          const wake=smooth(flight,.62,.98)*smooth(j,1,7);
+          this.offset.z=T.MathUtils.lerp(this.offset.z,Math.max(this.offset.z,wanted*.47),wake);
           const span=Math.max(.0001,this.offset.length());
           // Limit local stretch without rigidly translating a whole curled tip.
           p.copy(prev.point).addScaledVector(this.offset,clamp(span,wanted*.87,wanted*1.10)/span);
@@ -333,17 +344,6 @@ export class ReefOctopus {
         arm[j].turn.setFromUnitVectors(this.fromAxis,this.toAxis);
       }
     }
-  }
-
-  private sweepArm(p:TT.Vector3,j:number,arm:number) {
-    const outer=smooth(j,1,19),drag=this.glide*outer;
-    const phase=this.flowPhase-j*.13+arm*.57;
-    const span=Math.hypot(p.x,p.z-.04);
-    const lag=this.turnFlex*outer*.07;
-    const bend=Math.sin(phase)*.034+Math.sin(phase*.49+arm)*.021;
-    p.x=p.x*(1-drag*(.40+.12*this.jet))+drag*bend-lag;
-    p.z+=drag*(span*.82+.055*this.jet);
-    p.y+=drag*(.075+.039*Math.cos(phase))+.018*Math.abs(lag);
   }
 
   private armRadius(at:number) {

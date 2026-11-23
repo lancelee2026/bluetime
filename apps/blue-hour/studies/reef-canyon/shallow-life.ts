@@ -1,7 +1,7 @@
 import * as T from 'three';
 import type * as TT from '../../node_modules/@types/three/index';
 import type { View } from './engine';
-import { hash, sectorPlants, shallowSite, tileSize } from './open-water';
+import { hash, authoredWaters, sectorPlants, shallowSite, tileSize } from './open-water';
 import { blocksCaptureView, floorAt, rockField, meshClearance } from './landscape';
 import { rigCrab, rigScallop, scallopValves } from './shore-models';
 import type { CucumberPose } from './cucumber-pose';
@@ -254,7 +254,12 @@ export class ShallowLife {
       const plants=sectorPlants(tx,tz);
       const meadows=plants.filter(plant=>plant.kind==='seagrass');
       const cover=plants.filter(plant=>plant.kind!=='seagrass');
+      const sandBank=hash(tx+519,tz-191);
       for(const [slot,kind] of habitatKinds.entries()){
+        if(!authoredWaters(bx,bz)&&slot>1){
+          const favor=kind==='scallop'?sandBank:1-sandBank;
+          if(favor<.24+hash(tx*7+slot,tz+431)*.29)continue;
+        }
         const edges=kind==='cucumber'?meadows:cover;
         for(let tryIndex=0;tryIndex<28;tryIndex++){
           const sample=slot*59+tryIndex*2;

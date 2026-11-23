@@ -1,6 +1,6 @@
 import * as T from 'three';
 import type * as TT from '../../node_modules/@types/three/index';
-import {floorAt, rockSpecs} from './landscape';
+import {floorAt, rockSpecs, type ReefAttachment} from './landscape';
 
 const tau=2*Math.PI;
 const discRadius=.174;
@@ -159,7 +159,7 @@ export class ReefAnemones {
   private readonly eye=new T.Vector3();
 
   constructor(private readonly scene:TT.Object3D,terrain:TT.Group,
-      material:TT.MeshStandardMaterial,depth:TT.MeshDepthMaterial){
+      private readonly material:TT.MeshStandardMaterial,private readonly depth:TT.MeshDepthMaterial){
     const ray=new T.Raycaster();
     for(const site of sites){
       const [x,z,,height]=rockSpecs[site.rock];
@@ -181,11 +181,27 @@ export class ReefAnemones {
     }
   }
 
+  mount(site:ReefAttachment,group:TT.Group){
+    const variant=site.slot%this.models.length;
+    const mesh=new T.Mesh(this.models[variant].far,this.material);
+    mesh.position.copy(site.point).addScaledVector(site.normal,-.043);
+    mesh.quaternion.setFromUnitVectors(up,site.normal);
+    mesh.rotateY(site.turn);
+    mesh.scale.setScalar(site.size);
+    mesh.castShadow=mesh.receiveShadow=true;
+    mesh.customDepthMaterial=this.depth;
+    group.add(mesh);
+    const specimen={mesh,normal:site.normal,rock:-1,first:site.point,variant};
+    this.specimens.push(specimen);
+    return {mesh,release:()=>{this.specimens.splice(this.specimens.indexOf(specimen),1);}};
+  }
+
   update(eye:[number,number,number],quality:number){
     this.eye.set(...eye);
     for(const {mesh,variant} of this.specimens){
       const distance=mesh.position.distanceToSquared(this.eye);
       mesh.visible=!mesh.userData.harvested&&distance<58**2;
+      mesh.castShadow=distance<19**2;
       const near=distance<(quality===0?6.8:10.5)**2;
       mesh.geometry=near?this.models[variant].near:this.models[variant].far;
     }
