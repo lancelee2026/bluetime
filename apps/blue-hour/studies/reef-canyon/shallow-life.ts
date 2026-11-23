@@ -1,17 +1,19 @@
 import * as T from 'three';
 import type * as TT from '../../node_modules/@types/three/index';
 import type { View } from './engine';
-import { hash, shallowSite, tileSize } from './open-water';
+import { hash, sectorPlants, shallowSite, tileSize } from './open-water';
 import { blocksCaptureView, floorAt, rockField, meshClearance } from './landscape';
 import { rigCrab, rigScallop, scallopValves } from './shore-models';
 import { Sediment } from './sediment';
-import { catchCodes, catchKinds, fixedKinds, names, type Catch, type CatchKind, type FixedKind } from './catch-log';
+import { catchCodes, catchKinds, names, type Catch, type CatchKind, type FixedKind } from './catch-log';
 
 type Sighting = Catch & { screen: [number, number]; settled: boolean; fled:boolean };
 type CaptureView = {
   bonuses: Partial<Record<CatchKind, boolean>>;
   project: (point: [number, number, number]) => [number, number, number];
 };
+type Point=[number,number,number];
+type Specimen=Catch&{point:Point;show:(visible:boolean)=>void;visible:boolean};
 type Animal = {
   id: string;
   kind: CatchKind;
@@ -38,6 +40,8 @@ type Animal = {
   collectedAt?: number;
   appearingAt?: number;
   size: number;
+  scares: number;
+  disappearing: boolean;
 };
 
 const placements: ReadonlyArray<readonly [string, CatchKind, number, number, number, number]> = [
@@ -63,7 +67,7 @@ function bedCenter(tx:number,tz:number): [number,number] {
 
 // Order doubles as the persistent slot ID for earlier local saves.
 const reefKinds = ['crab','scallop','crab','scallop','scallop','crab'] as const;
-const habitatKinds = [...reefKinds,...fixedKinds,...fixedKinds,...fixedKinds];
+const habitatKinds = [...reefKinds,'cucumber','cucumber','cucumber'] as const;
 const wakeRange=23, unloadRange=30;
 const crabWarning=.24, crabRun=1.85, crabRecovery=3.6;
 
@@ -71,7 +75,31 @@ export class ShallowLife {
   readonly group = new T.Group();
   private readonly animals: Animal[] = [];
   private readonly origin = new T.Vector3();
-  private active?: { animal: Animal; sighting: Sighting };
+  private active?: { sighting: Sighting; animal?: Animal; specimen?: Specimen };
+  private readonly specimens=new Map<string,Set<Specimen>>();
+  private depleted:Record<string,number>={};
+  private persistDepletion=(id:string,seconds:number)=>{this.depleted[id]=Date.now()+seconds*1000;};
+
+  bindDepletion(depleted:Record<string,number>,persist:(id:string,seconds:number)=>void){
+    this.depleted=depleted;
+    this.persistDepletion=persist;
+  }
+
+  register(id:string,kind:CatchKind,point:Point,show:Specimen['show']){
+    const key=Math.floor(point[0]/tileSize)+':'+Math.floor(point[2]/tileSize);
+    const tile=this.specimens.get(key)??new Set<Specimen>();
+    this.specimens.set(key,tile);
+    const specimen={id,kind,point,show,visible:true};
+    tile.add(specimen);
+    return ()=>{
+      tile.delete(specimen);
+      if(!tile.size)this.specimens.delete(key);
+    };
+  }
+
+  private absent(id:string,now:number){
+    return this.claimed.has(id)||(this.depleted[id]??0)>now;
+  }
   private footTime = 0;
   private claimed=new Set<string>();
   private readonly habitats=new Map<string,{x:number;z:number;animals:Animal[]}>();
@@ -102,7 +130,7 @@ export class ShallowLife {
       const group=new T.Group(), origin=new T.Vector3();
       const animal:Animal={id:'',kind,group,origin,from:new T.Vector3(),to:new T.Vector3(),
         start:-9,until:-9,collected:false,restYaw:0,size:1,moveYaw:0,baseYaw:0,lastPose:-1,
-        fleeing:false,walking:false,alerted:false,startleArmed:true,leaveAt:0,duration:1,gait:0};
+        fleeing:false,walking:false,alerted:false,startleArmed:true,leaveAt:0,duration:1,gait:0,scares:0,disappearing:false};
       if(kind==='crab'){
         const rig=rigCrab(crab,crabMaterial);
         this.geometries.push(...rig.geometries);
@@ -117,19 +145,10 @@ export class ShallowLife {
     };
     for(const [id,kind,dx,dz,size,yaw] of placements)
       this.addAnimal(id,kind,shallowSite.x+dx,shallowSite.z+dz,size,yaw,0);
-    const occupied=placements.map(([, ,dx,dz])=>[dx,dz]);
-    for(let i=0;i<fixedKinds.length*3;i++){
-      const kind=fixedKinds[i%fixedKinds.length];
-      for(let attempt=0;attempt<40;attempt++){
-        const seed=i*41+attempt;
-        const dx=(hash(seed,349)-.5)*14,dz=(hash(seed,739)-.5)*14;
-        if(Math.hypot(dx,dz)>8.5||occupied.some(([x,z])=>Math.hypot(dx-x,dz-z)<1.04))continue;
-        const x=shallowSite.x+dx,z=shallowSite.z+dz,y=floorAt(x,z);
-        if(meshClearance([x,y+.26,z],.23)>.004||rockField(x,y+.30,z)<.5)continue;
-        occupied.push([dx,dz]);
-        this.addAnimal(catchCodes[kind]+(i+1),kind,x,z,.82+hash(seed,801)*.25,hash(seed,101)*6.28,0);
-        break;
-      }
+    // Sea cucumbers forage along the sand just beyond the shallow grass.
+    for(const [i,dx,dz] of [[1,-3.7,4.9],[2,3.4,-3.8],[3,5.9,2.8]]){
+      const x=shallowSite.x+dx,z=shallowSite.z+dz,y=floorAt(x,z);
+      if(meshClearance([x,y+.27,z],.22)<.004)this.addAnimal('h'+i,'cucumber',x,z,.94,i*1.74,0);
     }
     this.reset();
   }
@@ -146,9 +165,11 @@ export class ShallowLife {
     animal.start=animal.until=-9;
     animal.lastPose=-1;
     animal.gait=0;
+    animal.scares=0;
+    animal.disappearing=false;
     animal.alerted=animal.fleeing=animal.walking=false;
     animal.startleArmed=true;
-    animal.collected=this.claimed.has(id);
+    animal.collected=this.absent(id,Date.now());
     animal.collectedAt=undefined;
     animal.appearingAt=undefined;
     animal.leaveAt=time+(id==='c1'?11:2.2+Math.random()*4.4);
@@ -183,11 +204,19 @@ export class ShallowLife {
       const animals:Animal[]=[];
       const xMin=Math.max(tx*tileSize+1.1,bx-7.8),xMax=Math.min((tx+1)*tileSize-1.1,bx+7.8);
       const zMin=bz-8.8,zMax=bz+8.8;
+      const meadows=sectorPlants(tx,tz).filter(plant=>plant.kind==='seagrass');
       for(const [slot,kind] of habitatKinds.entries()){
         for(let tryIndex=0;tryIndex<22;tryIndex++){
           const sample=slot*47+tryIndex*2;
-          const px=T.MathUtils.lerp(xMin,xMax,hash(tx*271+sample,tz*131+71));
-          const pz=T.MathUtils.lerp(zMin,zMax,hash(tx*271+sample+1,tz*131+71));
+          let px=T.MathUtils.lerp(xMin,xMax,hash(tx*271+sample,tz*131+71));
+          let pz=T.MathUtils.lerp(zMin,zMax,hash(tx*271+sample+1,tz*131+71));
+          if(kind==='cucumber'){
+            const meadow=meadows[(slot+tryIndex)%meadows.length];
+            if(!meadow)break;
+            const bearing=hash(tx+sample,tz+64)*Math.PI*2;
+            px=meadow.x+2.2*Math.cos(bearing);pz=meadow.z+2.2*Math.sin(bearing);
+            if(Math.floor(px/tileSize)!==tx||Math.floor(pz/tileSize)!==tz)continue;
+          }
           if(Math.hypot(px-shallowSite.x,pz-shallowSite.z)<=14
             || animals.some(other=>Math.hypot(px-other.origin.x,pz-other.origin.z)<1.65))continue;
           const y=floorAt(px,pz);
@@ -207,12 +236,10 @@ export class ShallowLife {
     this.active = undefined;
     this.claimed = new Set(previouslyCaught);
     this.footTime = -1;
-    this.escapes = 0;
-    this.lastEscape = '';
-    this.sediment.clear();
+
     for (const animal of this.animals) {
       const wasCollected=animal.collected;
-      animal.collected = this.claimed.has(animal.id);
+      animal.collected = this.absent(animal.id,Date.now());
       animal.collectedAt = undefined;
       animal.appearingAt = time !== undefined && wasCollected && !animal.collected
         ? time + .28 + (animal.id.charCodeAt(animal.id.length-1)%8)*.07 : undefined;
@@ -247,7 +274,34 @@ export class ShallowLife {
         view.yaw+1.9);
     }
     let best = Infinity;
+    const now=Date.now();
+    const cx=Math.floor(x/tileSize),cz=Math.floor(z/tileSize);
+    for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){
+      for(const specimen of this.specimens.get((cx+dx)+':'+(cz+dz))??[]){
+        const visible=!this.absent(specimen.id,now);
+        if(visible!==specimen.visible){specimen.visible=visible;specimen.show(visible);}
+        if(!under||!visible)continue;
+        const [px,py,pz]=specimen.point;
+        const distance=Math.hypot(px-x,py-y,pz-z);
+        if(distance>2.78)continue;
+        const [sx,sy,depth]=captureView.project(specimen.point);
+        if(depth<.12||Math.abs(sx)>.9||Math.abs(sy)>.89)continue;
+        const score=Math.hypot(sx,sy+.04)*2+distance*.20;
+        if(score>=best||blocksCaptureView(view.pos,specimen.point))continue;
+        best=score;
+        this.active={specimen,sighting:{id:specimen.id,kind:specimen.kind,screen:[sx,sy],fled:false,
+          settled:Math.abs(sx)<.67&&Math.abs(sy+.04)<.72}};
+      }
+    }
     for (const animal of this.animals) {
+      if (animal.collected&&!this.absent(animal.id,now)&&animal.collectedAt===undefined){
+        animal.collected=false;
+        animal.disappearing=false;
+        animal.scares=0;
+        animal.alerted=false;
+        animal.group.position.copy(animal.origin);
+        animal.appearingAt=time+.2;
+      }
       if (animal.collected) {
         if (animal.collectedAt !== undefined) {
           const u = Math.min(1, (time - animal.collectedAt) / .28);
@@ -295,8 +349,11 @@ export class ShallowLife {
         const run=progress*progress*(6-8*progress+3*progress*progress);
         p.lerpVectors(animal.from,animal.to,crab?run:pulse);
       }
-      const lift=!crab&&fleeing?Math.sin(progress*Math.PI)**1.4*.47:0;
+      const lift=!crab&&fleeing?Math.sin(progress*Math.PI)**1.4*.47
+        +(animal.disappearing?.8*T.MathUtils.smoothstep(progress,.38,1):0):0;
       p.y=floorAt(p.x,p.z)+lift;
+      if(crab&&animal.disappearing&&animal.fleeing)
+        p.y-=.28*T.MathUtils.smoothstep(progress,.69,1);
       if (moving) {
         const turn=Math.atan2(Math.sin(animal.moveYaw-animal.baseYaw),Math.cos(animal.moveYaw-animal.baseYaw));
         animal.group.rotation.y=animal.baseYaw+turn*T.MathUtils.smoothstep(progress,0,.24);
@@ -339,6 +396,13 @@ export class ShallowLife {
         this.escapeSample = {id:animal.id,kind:animal.kind,x:p.x,y:p.y,z:p.z,pitch,gape};
       } else if (animal.fleeing) {
         animal.fleeing = false;
+        if(animal.disappearing){
+          animal.collected=true;
+          animal.group.visible=false;
+          this.persistDepletion(animal.id,480);
+          if(crab)this.sediment.disturb(this.origin.set(p.x,floorAt(p.x,p.z)+.04,p.z),time,16);
+          continue;
+        }
         animal.leaveAt=time+1.4+Math.random()*3;
         if(!crab)this.sediment.disturb(this.origin.set(p.x,p.y+.045,p.z),time,15);
       }
@@ -391,7 +455,9 @@ export class ShallowLife {
   private flee(animal: Animal, x: number, z: number, time: number, crab: boolean) {
     const p = animal.group.position;
     const away = Math.atan2(p.z-z,p.x-x);
-    const range = crab ? 1.70 : 1.38;
+    const scares=animal.scares+1;
+    const leave=scares>1&&Math.random()<Math.min(.90,(scares-1)*(crab?.29:.46));
+    const range=leave&&!crab?3.35:crab?1.70:1.38;
     for (const offset of this.pathOffsets) {
       const turn = away + offset;
       const nx = T.MathUtils.clamp(p.x+Math.cos(turn)*range,animal.origin.x-5,animal.origin.x+5);
@@ -409,6 +475,8 @@ export class ShallowLife {
       animal.start = time;
       animal.duration=crab?crabRun:1.58;
       animal.walking=false;
+      animal.scares=scares;
+      animal.disappearing=leave;
       animal.until = time + (crab?crabRecovery:2.04);
       animal.startleArmed=false;
       animal.fleeing = animal.alerted = true;
@@ -423,16 +491,24 @@ export class ShallowLife {
   get target() { return this.active?.sighting; }
 
   collect(time: number) {
-    const active = this.active?.animal;
-    if (!active) return undefined;
-    this.active = undefined;
-    this.lastCaught = active.id;
-    this.claimed.add(active.id);
-    active.collected = true;
-    active.collectedAt = time;
-    const p = active.group.position;
-    this.sediment.disturb(this.origin.set(p.x, floorAt(p.x, p.z) + .06, p.z), time, 7);
-    return { id: active.id, kind: active.kind, fled: active.alerted };
+    const picked=this.active;
+    if(!picked)return undefined;
+    this.active=undefined;
+    const {id,kind,fled}=picked.sighting;
+    this.lastCaught=id;
+    this.claimed.add(id);
+    this.persistDepletion(id,kind==='crab'||kind==='scallop'?300:720);
+    if(picked.animal){
+      const animal=picked.animal;
+      animal.collected=true;
+      animal.collectedAt=time;
+      const p=animal.group.position;
+      this.sediment.disturb(this.origin.set(p.x,floorAt(p.x,p.z)+.06,p.z),time,7);
+    }else if(picked.specimen){
+      picked.specimen.visible=false;
+      picked.specimen.show(false);
+    }
+    return {id,kind,fled};
   }
 
   dispose() {

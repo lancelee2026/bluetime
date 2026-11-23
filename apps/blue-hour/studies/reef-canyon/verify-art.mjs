@@ -55,19 +55,48 @@ import {firstEelBed} from './reef-discoveries';
 import {jellySites} from './moon-jellies';
 import {surfaceHeight as waveAt} from './surface-view';
 (window as any).__aimForHarvest=(kind:string,index:number)=>{
-  const animals=(renderer.shallow as any).animals.filter((a:any)=>a.kind===kind&&!a.collected);
-  const target=animals[index];
-  if(!target)return undefined;
-  const p=target.origin;
-  const choices=[[0,1.15,1.25],[-1.22,1.05,0],[0,1.16,-1.24],[1.24,1.07,0]];
-  const eye=choices.map(([dx,dy,dz])=>[p.x+dx,p.y+dy,p.z+dz] as [number,number,number])
-    .find(pos=>meshClearance(pos)<.008&&!blocksCaptureView(pos,[p.x,p.y+.13,p.z]));
-  if(!eye)return undefined;
-  const dx=p.x-eye[0],dy=p.y+.13-eye[1],dz=p.z-eye[2];
-  view.pos=eye;
-  view.yaw=Math.atan2(dx,-dz);
-  view.pitch=Math.atan2(dy,Math.hypot(dx,dz));
-  return target.id;
+  const life=renderer.shallow as any;
+  const animals=life.animals.filter((a:any)=>a.kind===kind&&!a.collected).map((a:any)=>({
+    id:a.id,point:[a.origin.x,a.origin.y+.13,a.origin.z],
+  }));
+  const specimens=Array.from(life.specimens.values()).flatMap((tile:any)=>[...tile])
+    .filter((a:any)=>a.kind===kind&&a.visible&&(kind!=='coral'||!a.id.includes(':')));
+  const candidates=[...specimens,...animals].slice(index);
+  for(const target of candidates){
+    const [x,y,z]=target.point;
+    for(let side=0;side<12;side++){
+      const angle=side*Math.PI/6;
+      const eye:[number,number,number]=[x+1.4*Math.cos(angle),y+1.07,z+1.4*Math.sin(angle)];
+      if(meshClearance(eye)>.008||blocksCaptureView(eye,target.point))continue;
+      const dx=x-eye[0],dy=y-eye[1],dz=z-eye[2];
+      view.pos=eye;view.yaw=Math.atan2(dx,-dz);view.pitch=Math.atan2(dy,Math.hypot(dx,dz));
+      return target.id;
+    }
+  }
+};
+
+(window as any).__inspectRepeatedEscape=(kind:'scallop'|'crab')=>{
+  paused=true;
+  const life=renderer.shallow as any, isCrab=kind==='crab';
+  const animal=life.animals.find((item:any)=>item.kind===kind&&!item.collected);
+  const origin=animal.origin.clone();
+  const update=(time:number)=>life.update(time,{pos:[origin.x,origin.y+2,origin.z],yaw:0,pitch:0},0,
+    {bonuses:{},project:()=>[0,0,-1]});
+  life.flee(animal,origin.x,origin.z+1,t,isCrab);
+  const first=animal.fleeing&&!animal.disappearing;
+  update(t+2);
+  const random=Math.random;
+  try{
+    Math.random=()=>0;
+    life.flee(animal,animal.group.position.x,animal.group.position.z+1,t+4,isCrab);
+  }finally{Math.random=random;}
+  const second=animal.fleeing&&animal.disappearing;
+  update(t+5.15);
+  const mid=animal.group.position;
+  const lift=mid.y-floorAt(mid.x,mid.z);
+  update(t+7);
+  life.reset([],t+7);
+  return {first,second,lift,hidden:!animal.group.visible,seconds:(life.depleted[animal.id]-Date.now())/1000};
 };
 (window as any).__inspectArt=(kind:string, side:number, close:boolean)=>{
   paused=true;t=3.2;
@@ -938,8 +967,20 @@ try{
     }
     const profile=await page.evaluate(()=>JSON.parse(localStorage.getItem('blue-hour.snorkel.v1')));
     assert(['cucumber','urchin','abalone','anemone','coral'].every(kind=>profile.totals[kind]===1));
+    assert(Object.values(profile.depleted).filter(until=>until>Date.now()+680000).length>=5);
+    await page.waitForTimeout(1650);
+    const prior=await position();
+    await page.reload();
+    await page.waitForFunction(()=>document.body.dataset.ready==='true');
+    assert(Math.hypot(...(await position()).map((coordinate,i)=>coordinate-prior[i]))<.3);
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('blue-hour.snorkel.v1')).score),profile.score);
+    for(const kind of ['crab','scallop']){
+      const escaped=await page.evaluate(kind=>window.__inspectRepeatedEscape(kind),kind);
+      assert(escaped.first&&escaped.second&&escaped.hidden&&escaped.seconds>470,JSON.stringify({kind,escaped}));
+      if(kind==='scallop')assert(escaped.lift>.55,'the departing scallop swims up and away');
+    }
     assert.deepEqual(errors,[]);
-    console.log('Verified round stick, rotated input, saved orientation and five live captures.');
+    console.log('Verified rotated input, reef captures, saved position and score, and repeated-escape recycling.');
   }else if(args.includes('--octopus-sequence')){
     await page.setViewportSize({width:800,height:480});
     const encoder=spawn('ffmpeg',['-hide_banner','-loglevel','error','-y','-f','image2pipe','-framerate','25',

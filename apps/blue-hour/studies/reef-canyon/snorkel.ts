@@ -1,23 +1,22 @@
 import type { View } from './engine';
 import { shallowSite } from './open-water';
 import type { ShallowLife } from './shallow-life';
-import { CatchLog, catchKinds, complete, countCatches, names, taskList, type CatchKind, type Task } from './catch-log';
+import { CatchLog, catchKinds, countCatches, names, taskList, type CatchKind, type Task } from './catch-log';
 
 type Point = [number, number, number];
 type Hint = 'down' | 'up' | 'seen';
 
-const gauge = 32;
 
 export class ShoreCatch {
-  private pending: string[] = [];
   private hint: Hint;
   private hintAt = 0;
   private escapedAt = 0;
+  private haul = 0;
+  private diveScore = 0;
+  private summaryUntil = 0;
+  private readonly summary = document.querySelector<HTMLElement>('#dive-summary')!;
   private submersed = false;
-  private attempt = 0;
-  private quietFailure?: 'startled' | 'time';
   private focus?: string;
-  private extraThisDive = false;
   private time = 0;
   private settled = 0;
   private nextAt = 0;
@@ -26,8 +25,6 @@ export class ShoreCatch {
   private readonly strip = document.querySelector<HTMLElement>('#task-strip')!;
   private readonly goal = document.querySelector<HTMLElement>('#task-goal')!;
   private readonly note = document.querySelector<HTMLElement>('#task-note')!;
-  private readonly air = document.querySelector<HTMLElement>('#task-air')!;
-  private readonly fill = document.querySelector<HTMLElement>('#task-air-fill')!;
   private readonly cue = document.querySelector<HTMLButtonElement>('#catch-cue')!;
   private readonly teach = document.querySelector<HTMLButtonElement>('#swim-guide')!;
 
@@ -68,20 +65,18 @@ export class ShoreCatch {
     const id: Task = this.log.assigned ? candidates[Math.floor(Math.random()*candidates.length)] : 'mixed';
     this.log.chooseTask(id);
     this.life.reset(this.log.ids,t);
-    this.startAttempt();
+    this.escapedAt=this.life.escapes;
     this.strip.classList.remove('done');
     this.note.textContent = '';
   }
 
   private startAttempt() {
-    this.pending = [];
-    this.extraThisDive = false;
-    this.attempt = 0;
-    this.quietFailure = undefined;
-    this.escapedAt = this.life.escapes;
+    this.haul=0;
+    this.diveScore=this.log.score;
+    this.escapedAt=this.life.escapes;
   }
 
-  private get counts() { return countCatches([...this.log.ids, ...this.pending]); }
+  private get counts() { return countCatches(this.log.ids); }
 
   private progressText() {
     const counts = this.counts;
@@ -93,11 +88,10 @@ export class ShoreCatch {
         ?(atShore?'西侧礁脚　':'先捞　')+tally('crab')
         :(atShore?'东侧海草　':'再捞　')+tally('scallop');
     }
-    if(this.log.task==='single')return '上浮前捞齐　'+tally('scallop');
+    if(this.log.task==='single')return tally('scallop');
     if(this.log.task==='trail')return '追受惊的'+tally('crab');
-    if(this.quietFailure)return this.quietFailure==='startled'?'惊动了生物，浮出水面再试':'浮出水面换气后再试';
     const text = catchKinds.filter(kind=>goals[kind]>0).map(tally).join('  ·  ');
-    return (this.log.task==='quiet'?'别惊动　':'')+text;
+    return (this.log.task==='quiet'?(this.life.escapes===this.escapedAt?'轻潜奖励 +30　':'轻潜捕捞　'):'')+text;
   }
 
   private flash(t:number,text:string) {
@@ -107,7 +101,7 @@ export class ShoreCatch {
 
   private countsForTask({id,kind,fled}:{id:string;kind:CatchKind;fled:boolean}) {
     const goals=this.log.rule.goals, counts=this.counts;
-    return !this.log.finished && !this.quietFailure && counts[kind]<goals[kind] && this.log.allows(id)
+    return !this.log.finished && counts[kind]<goals[kind] && this.log.allows(id)
       && (this.log.task!=='split'||kind==='crab'||counts.crab>=goals.crab)
       && (this.log.task!=='trail'||fled);
   }
@@ -119,21 +113,13 @@ export class ShoreCatch {
     this.settled = 0;
     this.focus = undefined;
     if (!this.countsForTask(caught)) {
-      this.extraThisDive = true;
+      this.haul++;
       const gained = this.log.recordExtra(caught);
       if (!this.log.finished) this.flash(t,gained ? names[caught.kind]+' +'+gained : '✓');
       return;
     }
-    const ids = this.log.oneDive ? [...this.pending,caught.id] : [caught.id];
-    if (this.log.oneDive) {
-      this.pending = ids;
-      if (!complete(this.counts,this.log.rule.goals)) {
-        this.flash(t,'+1');
-        return;
-      }
-    }
-    const report = this.log.finishDive(ids,this.life.escapes-this.escapedAt);
-    this.pending = [];
+    this.haul++;
+    const report = this.log.finishDive([caught.id],this.life.escapes-this.escapedAt);
     if (report.task) {
       this.nextAt=t+1.65;
       this.strip.classList.add('done');
@@ -145,39 +131,33 @@ export class ShoreCatch {
         const boost: Record<string,string> = {
           '悄悄靠近':'螃蟹更不易受惊',
           '贝壳行家':'拾贝距离 +0.4 m',
-          '轻潜高手':'轻潜多 4 秒',
         };
         this.flash(t,(report.task?'✓ 已完成　+'+report.gained+'　·　':'+'+report.gained+'　·　')+(boost[reward.title]??reward.title));
       }
     }
   }
 
-  update(t:number,dt:number,speed:number,wake:number,turning:boolean) {
+  update(t:number,dt:number,speed:number,wake:number,turning:boolean,surfaced=this.view.pos[1]>=shallowSite.waterline) {
     this.time = t;
     this.teachByMotion(t);
     const nearShore = Math.hypot(this.view.pos[0]-shallowSite.x,this.view.pos[2]-shallowSite.z) < 13;
     const under = this.view.pos[1] < shallowSite.waterline - .06;
     if ((nearShore||under) && (!this.log.assigned || this.log.finished) && t >= this.nextAt) this.newTask(t);
     this.strip.hidden = !(nearShore||under);
-    if (under && !this.submersed) {
+    if (this.view.pos[1] < shallowSite.waterline-.52 && !this.submersed) {
       this.submersed = true;
+      this.summary.hidden=true;
       this.startAttempt();
-    } else if (this.submersed && this.view.pos[1] >= shallowSite.waterline) {
-      if(this.pending.length || this.extraThisDive) this.life.reset(this.log.ids,t);
+    } else if (this.submersed && surfaced) {
       this.submersed=false;
-      this.startAttempt();
+      this.summary.textContent=this.haul
+        ? '本趟收获 '+this.haul+' 件 · +'+(this.log.score-this.diveScore)+' 分'
+        : '本趟未采集 · 累计 '+this.log.score+' 分';
+      this.summary.hidden=false;
+      this.summaryUntil=t+4.5;
     }
-    const quiet=this.log.task==='quiet' && !this.log.finished && this.submersed;
-    const clocked=quiet && !this.quietFailure && (this.attempt>0 || (this.life.nearCatchBed && (this.pending.length>0 || wake>.24)));
-    const limit=gauge+(this.log.bonuses.endurance?4:0);
-    if(clocked){
-      this.attempt+=dt;
-      if(this.attempt>=limit)this.quietFailure='time';
-    }
-    this.air.hidden=!clocked||!!this.quietFailure;
-    if(!this.air.hidden)this.fill.style.width=100*Math.max(0,1-this.attempt/limit)+'%';
+    if(t>=this.summaryUntil)this.summary.hidden=true;
     this.life.update(t,this.view,wake,{bonuses:this.log.bonuses,project:this.project});
-    if(quiet&&!this.quietFailure&&this.life.escapes>this.escapedAt)this.quietFailure='startled';
     const target=this.life.target;
     this.cue.hidden=!target;
     if(target) {

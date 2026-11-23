@@ -27,6 +27,7 @@ const view: View = shoreEntry();
 let renderer: CanyonRenderer;
 let shore: ShoreCatch;
 let t = 0, last = 0, lastDraw = 0, frame = 0, draws = 0;
+let nextCheckpoint=0;
 let ready = false, paused = false, lost = false;
 type TouchAction = 'starting' | 'looking' | 'swimming';
 let pointer: number | null = null;
@@ -122,7 +123,11 @@ function loop(now:number) {
 
   renderer.aim(view);
   const approach=guided?0:forward||lateral||vertical?Math.max(travelled,Math.abs(thrust)*speed):travelled*.52;
-  if(!atEntry())shore.update(t,dt,travelled,approach,turning);
+  if(!atEntry())shore.update(t,dt,travelled,approach,turning,waveOffset>.08);
+  if(!atEntry()&&now>=nextCheckpoint){
+    nextCheckpoint=now+1500;
+    void log.checkpoint(view);
+  }
   renderer.render(view,t,waveOffset<-.52,true);
   if(t>4&&raw<.5) {
     slow=raw>.075?slow+raw:Math.max(0,slow-.14);
@@ -214,9 +219,12 @@ addEventListener('keydown',event=>{
 });
 addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
 addEventListener('blur',()=>{keys.clear();release();});
+addEventListener('pagehide',()=>{if(ready&&!atEntry())void log.checkpoint(view);});
+stage.addEventListener('contextmenu',event=>{if(!(event.target as Element)?.closest('#credits'))event.preventDefault();});
 document.addEventListener('visibilitychange',()=>{
   sound.setActive(!paused&&!document.hidden);
   if(document.hidden){
+    if(ready&&!atEntry())void log.checkpoint(view);
     cancelAnimationFrame(frame);release();controls.release();keys.clear();
   }else if(ready){
     last=lastDraw=0;
@@ -234,6 +242,14 @@ async function init(){
     await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
     renderer=new CanyonRenderer(canvas,side=>sound.breath(side));
     await Promise.all([renderer.ready,log.load()]);
+    const saved=log.position;
+    if(saved){
+      view.pos=[...saved.pos];
+      view.yaw=saved.yaw;
+      view.pitch=saved.pitch;
+      collide(view.pos,view.pos,surface+.22);
+    }
+    renderer.shallow.bindDepletion(log.depleted,(id,seconds)=>log.deplete(id,seconds));
     controls.setLandscape(log.landscape);
     if(location.hash==='#credits')location.hash='game';
     shore=new ShoreCatch(view,renderer.shallow,log,point=>renderer.project(point),startGuide);

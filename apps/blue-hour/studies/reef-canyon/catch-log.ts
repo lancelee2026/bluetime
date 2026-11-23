@@ -9,8 +9,8 @@ export type CatchCounts = Record<CatchKind, number>;
 const tasks = {
   mixed: { title: '海底采集', goals: { crab: 3, scallop: 5 }, bonus: 100, detail: '螃蟹 3 只、扇贝 5 枚。可以分几潜完成。' },
   trail: { title: '循迹找蟹', goals: { crab: 3, scallop: 0 }, bonus: 80, detail: '捞到 3 只受惊逃跑的螃蟹，顺着泥沙追。' },
-  single: { title: '上浮前拾贝', goals: { crab: 0, scallop: 3 }, bonus: 70, detail: '上浮前捞齐 3 枚扇贝。' },
-  quiet: { title: '轻潜捕捞', goals: { crab: 1, scallop: 2 }, bonus: 90, detail: '上浮前捞 1 只螃蟹、2 枚扇贝，全程别惊跑生物。' },
+  single: { title: '浅滩拾贝', goals: { crab: 0, scallop: 3 }, bonus: 70, detail: '采集 3 枚扇贝。' },
+  quiet: { title: '轻潜捕捞', goals: { crab: 1, scallop: 2 }, bonus: 90, detail: '捕捞 1 只螃蟹、2 枚扇贝。安静完成可额外得分。' },
   split: { title: '礁脚寻获', goals: { crab: 1, scallop: 2 }, bonus: 75, detail: '先捞 1 只螃蟹，再捞 2 枚扇贝。' },
   cucumber: { title: '沙地寻参', goals: { cucumber: 8 }, bonus: 100 },
   urchin: { title: '礁间海胆', goals: { urchin: 8 }, bonus: 100 },
@@ -34,8 +34,10 @@ export const awards = [
   { title: '悄悄靠近', description: '累计捕捞 3 只螃蟹。', reward: '游快一点也不容易惊跑螃蟹。' },
   { title: '贝壳行家', description: '累计捕捞 5 枚扇贝。', reward: '捕捞扇贝的距离增加 0.4 米。' },
   { title: '满载而归', description: '首次完成任意一种捕捞任务。', reward: '' },
-  { title: '轻潜高手', description: '完成「轻潜捕捞」。', reward: '轻潜捕捞多 4 秒。' },
+  { title: '轻潜高手', description: '完成「轻潜捕捞」。', reward: '' },
 ] as const;
+
+export type DivePosition = {pos:[number,number,number];yaw:number;pitch:number};
 
 type Profile = {
   version: 2;
@@ -49,9 +51,11 @@ type Profile = {
   guideSeen: boolean;
   landscape: boolean;
   extras: string[];
+  position?: DivePosition;
+  depleted: Record<string,number>;
 };
 
-const empty = (): Profile => ({ version: 2, task: 'mixed', catches: Object.fromEntries(taskList.map(task=>[task,[] as string[]])) as Profile['catches'], totals: emptyCounts(), score: 0, tasks: 0, cleared: [], assigned: false, guideSeen: false, landscape: false, extras: [] });
+const empty = (): Profile => ({ version: 2, task: 'mixed', catches: Object.fromEntries(taskList.map(task=>[task,[] as string[]])) as Profile['catches'], totals: emptyCounts(), score: 0, tasks: 0, cleared: [], assigned: false, guideSeen: false, landscape: false, extras: [], depleted: {} });
 const key = 'blue-hour.snorkel.v1';
 type Host = {
   getStorage?: (input: { key: string }) => Promise<{ data?: string | null }>;
@@ -100,6 +104,14 @@ function parse(raw: string | null | undefined): Profile {
   profile.assigned = value.assigned === true || (value.assigned !== false && Object.values(profile.catches).some(ids => ids.length > 0));
   profile.landscape = value.landscape === true;
   profile.guideSeen = value.guideSeen === true;
+  const position=value.position;
+  if(Array.isArray(position?.pos)&&position.pos.length===3&&position.pos.every((n:unknown)=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<1e6)
+    &&Number.isFinite(position.yaw)&&Math.abs(position.pitch)<=1.28)profile.position=position;
+  if(value.depleted&&typeof value.depleted==='object'){
+    for(const [id,until] of Object.entries(value.depleted).slice(-768)){
+      if(catches.test(id)&&typeof until==='number'&&Number.isFinite(until)&&until>Date.now())profile.depleted[id]=until;
+    }
+  }
   const extras: unknown = value.extras;
   if (validIds(extras,extraLimit)) profile.extras = [...new Set(extras)];
   return profile;
@@ -121,6 +133,7 @@ export function complete(totals: CatchCounts, goals: Partial<CatchCounts>) {
 export class CatchLog {
   private profile = empty();
   private writes: Promise<void> = Promise.resolve();
+  private saveFailed=false;
   private host?: Host;
   private inHost = false;
   canSave = true;
@@ -130,13 +143,36 @@ export class CatchLog {
       const xhs = (window as Window & { xhs?: { miniTool?: Host } }).xhs;
       this.inHost = !!xhs?.miniTool;
       this.host = xhs?.miniTool;
-      const raw = this.inHost ? (await within(this.host!.getStorage!({ key }))).data : localStorage.getItem(key);
+      let raw: string|null|undefined;
+      if(this.inHost){
+        const host=this.host;
+        if(typeof host?.getStorage!=='function'||typeof host.setStorage!=='function')throw new Error('Storage unavailable');
+        const read=async ()=>(await within(host.getStorage!({key}))).data;
+        try {raw=await read();} catch {raw=await read();}
+        if(raw!==null&&typeof raw!=='string')throw new Error('Unexpected storage response');
+      }else raw=localStorage.getItem(key);
       this.profile = parse(raw);
     } catch {
       this.canSave = false;
     }
   }
 
+  get position(){return this.profile.position;}
+  get depleted(){return this.profile.depleted;}
+  deplete(id:string,seconds:number){
+    const now=Date.now();
+    for(const [key,until] of Object.entries(this.depleted))if(until<=now)delete this.depleted[key];
+    const ids=Object.keys(this.depleted);
+    if(ids.length>=768)delete this.depleted[ids[0]];
+    this.depleted[id]=now+seconds*1000;
+    void this.save();
+  }
+  checkpoint(view:DivePosition){
+    const before=this.profile.position;
+    if(!this.saveFailed&&before && before.yaw===view.yaw&&before.pitch===view.pitch&&before.pos.every((n,i)=>n===view.pos[i]))return this.writes;
+    this.profile.position={pos:[...view.pos],yaw:view.yaw,pitch:view.pitch};
+    return this.save();
+  }
   private save() {
     const data = JSON.stringify(this.profile);
     this.writes = this.writes.then(async () => {
@@ -144,8 +180,10 @@ export class CatchLog {
       try {
         if (this.inHost) await within(this.host!.setStorage!({ key, data }));
         else localStorage.setItem(key, data);
+        this.saveFailed=false;
       } catch {
-        this.canSave = false;
+        this.saveFailed=true;
+        // A later checkpoint can still save the complete current profile.
       }
     });
     return this.writes;
@@ -168,7 +206,6 @@ export class CatchLog {
     const rule=tasks[this.task];
     return {...rule,goals:{...emptyCounts(),...rule.goals}};
   }
-  get oneDive() { return this.task === 'single' || this.task === 'quiet'; }
   allows(id: string) { return this.task !== 'split' || id[1]===':' || reefFoot.includes(id); }
   get ids() { return this.profile.catches[this.task]; }
   get score() { return this.profile.score; }
@@ -210,16 +247,14 @@ export class CatchLog {
       landed.push(id);
     }
     const counts = countCatches(landed);
-    const startled = this.task === 'quiet' && escapes > 0;
-    const incomplete = this.oneDive && !complete(counts, this.rule.goals);
-    if (startled || incomplete) return { counts, gained: 0, task: false, incomplete, startled, unlocked: [], saved: this.writes };
+
     if (landed.length) {
       this.profile.catches[this.task].push(...landed);
       for(const id of landed) if(!this.profile.extras.includes(id)) this.profile.totals[kindOf(id)!]++;
     }
     const task = !wasFinished && this.finished;
     const gained = landed.reduce((sum,id)=>sum+(this.profile.extras.includes(id)?0:points[kindOf(id)!]),0)
-      + (task ? this.rule.bonus : 0);
+      + (task ? this.rule.bonus+(this.task==='quiet'&&escapes===0?30:0) : 0);
     if (task) {
       this.profile.tasks++;
       if (!this.profile.cleared.includes(this.task)) this.profile.cleared.push(this.task);
@@ -227,7 +262,7 @@ export class CatchLog {
     this.profile.score += gained;
     const unlocked = awards.filter((_, i) => !previousAwards[i] && this.unlocked[i]);
     const saved = landed.length ? this.save() : this.writes;
-    return { counts, gained, task, incomplete, startled, unlocked, saved };
+    return { counts, gained, task, unlocked, saved };
   }
 
   chooseTask(task: Task) {

@@ -6,7 +6,7 @@ type FollowHost = {
 
 export function installDiveEntry(onEnter: () => void) {
   const host = (window as Window & { xhs?: { miniTool?: FollowHost } }).xhs?.miniTool;
-  if (typeof host?.followAuthor !== 'function') return;
+  if (!host) return;
 
   const stage = document.querySelector<HTMLElement>('#dive-stage')!;
   const entry = document.querySelector<HTMLElement>('#dive-entry')!;
@@ -24,9 +24,18 @@ export function installDiveEntry(onEnter: () => void) {
     onEnter();
   }, { once: true });
 
+  if (typeof host.followAuthor !== 'function') {
+    follow.disabled=true;
+    notice.textContent='当前客户端暂不支持关注';
+    return;
+  }
+
   if (typeof host.getFollowStatus === 'function') {
     void Promise.resolve().then(() => host.getFollowStatus!()).then(result => {
-      if (!touchedFollow && (result.follow_status === 1 || result.follow_status === 2)) follow.hidden = true;
+      if (!touchedFollow && (result.follow_status === 1 || result.follow_status === 2)){
+        follow.disabled=true;
+        follow.textContent=result.follow_status===1?'已关注作者':'你是作者';
+      }
     }).catch(() => {});
   }
 
@@ -38,7 +47,7 @@ export function installDiveEntry(onEnter: () => void) {
     try {
       const result = await host.followAuthor!();
       if (result.follow_status === 1 || result.follow_status === 2) {
-        follow.hidden = true;
+        follow.textContent=result.follow_status===1?'已关注作者':'你是作者';
         if (result.follow_status === 1) notice.textContent = '已关注';
       } else {
         notice.textContent = '暂时无法关注';
@@ -48,7 +57,8 @@ export function installDiveEntry(onEnter: () => void) {
       if (code === 15404) notice.textContent = '今日关注次数已达上限';
       else if (code !== 20002 && code !== 10003) notice.textContent = '暂时无法关注';
     } finally {
-      pending = follow.disabled = false;
+      pending=false;
+      follow.disabled=follow.textContent!=='关注作者';
     }
   });
 }

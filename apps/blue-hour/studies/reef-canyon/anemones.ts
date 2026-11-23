@@ -16,6 +16,12 @@ const sites=[
   {rock:6,face:[-1,.55,.31],scale:.91,variant:1},
   {rock:8,face:[-1,.51,-.36],scale:.82,variant:1},
   {rock:10,face:[-.79,.53,.36],scale:1.06,variant:0},
+  {rock:11,face:[.73,.68,.43],scale:.77,variant:0},
+  {rock:12,face:[-.81,.57,.33],scale:.74,variant:1},
+  {rock:1,face:[-.73,.68,.39],scale:.88,variant:1},
+  {rock:3,face:[-.77,.63,-.38],scale:.93,variant:0},
+  {rock:5,face:[.86,.61,-.36],scale:.83,variant:1},
+  {rock:7,face:[.92,.53,.18],scale:.99,variant:0},
 ] as const;
 
 type Skin={positions:number[];uv:number[];colors:number[];faces:number[];seams:[number,number][]};
@@ -153,7 +159,7 @@ export class ReefAnemones {
   private readonly eye=new T.Vector3();
 
   constructor(private readonly scene:TT.Object3D,terrain:TT.Group,
-      private readonly material:TT.MeshStandardMaterial,private readonly depth:TT.MeshDepthMaterial){
+      material:TT.MeshStandardMaterial,depth:TT.MeshDepthMaterial){
     const ray=new T.Raycaster();
     for(const site of sites){
       const [x,z,,height]=rockSpecs[site.rock];
@@ -175,17 +181,11 @@ export class ReefAnemones {
     }
   }
 
-  collectible(){
-    const mesh=new T.Mesh(this.models[1].far,this.material);
-    mesh.customDepthMaterial=this.depth;
-    return mesh;
-  }
-
   update(eye:[number,number,number],quality:number){
     this.eye.set(...eye);
     for(const {mesh,variant} of this.specimens){
       const distance=mesh.position.distanceToSquared(this.eye);
-      mesh.visible=distance<58**2;
+      mesh.visible=!mesh.userData.harvested&&distance<58**2;
       const near=distance<(quality===0?6.8:10.5)**2;
       mesh.geometry=near?this.models[variant].near:this.models[variant].far;
     }

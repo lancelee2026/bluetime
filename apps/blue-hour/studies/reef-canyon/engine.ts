@@ -1,3 +1,4 @@
+import {catchCodes} from './catch-log';
 import {ReefOctopus,chromatophores} from './octopus';
 import {Sediment} from './sediment';
 import {ShallowLife} from './shallow-life';
@@ -147,26 +148,35 @@ export class CanyonRenderer{
   this.geometries.push(eelGeometry);
   eelMat.vertexColors=true;
   this.animateMaterial(eelMat,eelMotion,null,'garden-eel');
+  this.ocean=this.makeGarden();
+  const coralSample=decodeAuditedGeometry(auditedModels.branchingFar);
+  this.geometries.push(coralSample);
   const reefShells={
+   coral:{geometry:coralSample,material:this.branchingCoral},
    urchin:{geometry:this.packed(auditedModels.urchin),material:urchinMat},
    abalone:{geometry:this.packed(auditedModels.abalone),material:abaloneMat},
   };
   this.discoveries=new ReefDiscoveries(this.underwaterScene,this.terrainGroup,reefShells,eelGeometry,eelMat,this.depthMaterial(eelMotion,false));
-  const coralSample=decodeAuditedGeometry(auditedModels.branchingFar);
-  this.geometries.push(coralSample);
-  this.ocean=this.makeGarden();
   this.plankton=this.makePlankton();this.bubbles=surfaceBubbles(this.time,this.eye);
   this.sediment=new Sediment(this.time,this.bubbles.pixelHeight);
   const crab=decodeAuditedGeometry(auditedModels.crab);
   const crabMaterial=this.material(0xffffff,.61);
-  this.shallow=new ShallowLife(this.underwaterScene,crab,crabMaterial,liveShell,bottomMat,this.material(0xb29471,.66),this.sediment,kind=>{
-   const mesh=kind==='anemone'?this.anemones.collectible():kind==='coral'?new T.Mesh(coralSample,this.branchingCoral):
-    kind==='cucumber'?new T.Mesh(bottom.cucumber,bottomMat):new T.Mesh(reefShells[kind].geometry,reefShells[kind].material);
-   if(kind==='coral')mesh.scale.setScalar(.62);
-   if(kind==='cucumber')mesh.position.y=-.022;
+  this.shallow=new ShallowLife(this.underwaterScene,crab,crabMaterial,liveShell,bottomMat,this.material(0xb29471,.66),this.sediment,()=>{
+   const mesh=new T.Mesh(bottom.cucumber,bottomMat);
+   mesh.position.y=-.022;
    mesh.castShadow=mesh.receiveShadow=true;
    return mesh;
   });
+  const registerReef=(id:string,kind:'coral'|'abalone'|'anemone'|'urchin',mesh:TT.Mesh,normal:TT.Vector3)=>{
+   const reach=kind==='coral'?.23:kind==='anemone'?.16:.10;
+   const center=mesh.position.clone().addScaledVector(normal,reach);
+   this.shallow.register(id,kind,[center.x,center.y,center.z],visible=>{
+    mesh.userData.harvested=!visible;
+    mesh.visible=visible;
+   });
+  };
+  this.discoveries.attached.forEach(({kind,mesh,normal},i)=>registerReef(catchCodes[kind]+(i+30),kind,mesh,normal));
+  this.anemones.specimens.forEach(({mesh,normal,rock})=>registerReef('a'+(rock+30),'anemone',mesh,normal));
   this.underwaterScene.add(this.sediment.mesh);
   const octopusSkin=this.material(0xffffff,.79);
   const octopusRim=this.material(0xffffff,.73),octopusFeatures=this.material(0xffffff,.50);
@@ -436,10 +446,10 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
    const group=new T.Group(),floor=new T.Mesh(bedTile(tx,tz),this.sand);
    floor.receiveShadow=true;group.add(floor);
    const owned:TT.BufferGeometry[]=[floor.geometry],instances:TT.InstancedMesh[]=[];
-   const obstacles:typeof decorVolumes=[],lods:HabitatLod[]=[];
-   const groups=new Map<HabitatKind,{matrix:TT.Matrix4;scale:number;variety:number}[]>();
+   const obstacles:typeof decorVolumes=[],lods:HabitatLod[]=[],releases:(()=>void)[]=[];
+   const groups=new Map<HabitatKind,{matrix:TT.Matrix4;scale:number;variety:number;slot:number;obstacle?:typeof decorVolumes[number]}[]>();
    const plants=sectorPlants(tx,tz);
-   for(const {kind,x,z,scale:plantScale,turn,variety} of plants){
+   for(const [slot,{kind,x,z,scale:plantScale,turn,variety}] of plants.entries()){
     const shallow=Math.hypot(x-shallowSite.x,z-shallowSite.z)<17;
     const scale=shallow?plantScale*(kind==='kelp'?.23:.68):plantScale;
     const y=sandFloor(x,z),coral=kind==='grooved'||kind==='branching';
@@ -451,12 +461,11 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
     pose.scale.setScalar(scale);pose.rotation.y=turn;pose.updateMatrix();
     const matrix=pose.matrix.clone();
     const entries=groups.get(kind)||[];
-    entries.push({matrix,scale,variety});
+    const shape=models[kind].near[0].boundingSphere!;
+    const obstacle=coral?{center:shape.center.clone().applyMatrix4(matrix),radius:shape.radius*scale+.07}:undefined;
+    entries.push({matrix,scale,variety,slot,obstacle});
     groups.set(kind,entries);
-    if(coral){
-     const shape=models[kind].near[0].boundingSphere!;
-     obstacles.push({center:shape.center.clone().applyMatrix4(matrix),radius:shape.radius*scale+.07});
-    }
+    if(obstacle)obstacles.push(obstacle);
    }
    for(const [kind,entries] of groups){
     const {near,far,material}=models[kind];
@@ -488,6 +497,18 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
      if(kind==='kelp'||kind==='seagrass')mesh.customDepthMaterial=plantDepth;
      group.add(mesh);
     }
+    if(kind==='grooved'||kind==='branching'){
+     entries.forEach(({matrix,slot,obstacle},index)=>{
+      const center=obstacle!.center, radius=obstacle!.radius, hidden=new T.Matrix4().makeScale(0,0,0);
+      releases.push(this.shallow.register('r:'+tx+':'+tz+':'+slot,'coral',[center.x,center.y,center.z],visible=>{
+       obstacle!.radius=visible?radius:-2;
+       for(const mesh of [high.mesh,low.mesh] as TT.InstancedMesh[]){
+        mesh.setMatrixAt(index,visible?matrix:hidden);
+        mesh.instanceMatrix.needsUpdate=true;
+       }
+      }));
+     });
+    }
     low.mesh.visible=false;
     const lod={near:high.mesh,far:low.mesh,bounds:high.bounds,grass:kind==='seagrass'};
     lods.push(lod);this.habitatLods.add(lod);
@@ -502,6 +523,7 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
    decorVolumes.push(...obstacles);
    return {group,release:()=>{
     releaseEels();
+    for(const release of releases)release();
     for(const benthic of benthicLife)this.floorCasters.delete(benthic);
     for(const lod of lods)this.habitatLods.delete(lod);
     for(const mesh of instances)mesh.dispose();

@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { floorAt, rockField, rockSpecs } from './landscape';
 import { tileSize } from './open-water';
 
-type ShellKind = 'urchin' | 'abalone';
+type ShellKind = 'urchin' | 'abalone' | 'coral';
 type ShellModel = { geometry: TT.BufferGeometry; material: TT.MeshStandardMaterial };
 type Eel = { x: number; y: number; z: number; seed: number; exposed: number; hold: number };
 const up = new T.Vector3(0,1,0);
@@ -86,7 +86,7 @@ export function gardenEelGeometry() {
 export class ReefDiscoveries {
   private readonly beds=new Map<string,Eel[]>();
   private readonly eels:TT.InstancedMesh;
-  private readonly attached: {kind:ShellKind; mesh:TT.Mesh; normal:TT.Vector3}[]=[];
+  readonly attached: {kind:ShellKind; mesh:TT.Mesh; normal:TT.Vector3}[]=[];
   private readonly burrowMaterial=new T.ShaderMaterial({
     vertexShader:`varying vec2 opening;varying float distanceToEye;
       void main(){opening=uv*2.-1.;vec4 p=modelViewMatrix*vec4(position,1.);
@@ -115,8 +115,8 @@ export class ReefDiscoveries {
     for(const [id,[x,z,,height]] of rockSpecs.entries()){
       const rock=terrain.children[id];
       const center=new T.Vector3(x,floorAt(x,z)+height*.40,z);
-      for(const [offset,kind] of (['urchin','abalone'] as const).entries()){
-        const outward=new T.Vector3(x<0?1:-1,.45+(id%3)*.09,offset?.31:-.18).normalize();
+      for(const [offset,kind] of (['urchin','abalone','coral'] as const).entries()){
+        const outward=new T.Vector3(x<0?1:-1,.45+(id%3)*.09,offset===2?-.70:offset?.31:-.18).normalize();
         ray.set(center.clone().addScaledVector(outward,22),outward.clone().negate());
         const hit=ray.intersectObject(rock,false)[0];
         if(!hit?.face)continue;
@@ -125,7 +125,7 @@ export class ReefDiscoveries {
         mesh.position.copy(hit.point).addScaledVector(normal,kind==='urchin'?-.023:-.010);
         mesh.quaternion.setFromUnitVectors(up,normal).multiply(
           new T.Quaternion().setFromAxisAngle(up,id*1.13+offset*.43));
-        mesh.scale.setScalar(.89+hash(id,offset)*.26);
+        mesh.scale.setScalar(kind==='coral'?.48+hash(id,offset)*.16:.89+hash(id,offset)*.26);
         mesh.receiveShadow=true;mesh.castShadow=true;
         this.attached.push({kind,mesh,normal});scene.add(mesh);
       }
@@ -182,7 +182,7 @@ export class ReefDiscoveries {
     this.lastTime=t;
     this.eye.set(...position);
     for(const {mesh} of this.attached){
-      mesh.visible=mesh.position.distanceToSquared(this.eye)<30**2;
+      mesh.visible=!mesh.userData.harvested&&mesh.position.distanceToSquared(this.eye)<30**2;
     }
     let count=0,nearest=Infinity;
     this.exposed=this.sheltered=0;this.nearestExposure=-1;

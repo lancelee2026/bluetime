@@ -11,7 +11,7 @@
 <main id="dive-stage">
 <canvas id="game" aria-label="海底。拖动方向盘游动，拖动画面转向。也可用方向键或 WASD 游动，Q 和 E 调整高度。"></canvas>
 <header class="head">
-  <a class="brand" href="#credits" aria-label="海下拾光素材署名">海下拾光</a>
+  <span class="brand">海下拾光</span>
   <div class="dive-meta"><span id="depth"></span><button id="sound" aria-label="水下音效" aria-pressed="true" disabled><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
     stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
     <path d="M11 5 6 9H3v6h3l5 4z"/>
@@ -21,17 +21,21 @@
 </header>
 <section id="task-strip" aria-label="捕捞任务" hidden>
   <span id="task-goal"></span><span id="task-note" role="status"></span>
-  <span id="task-air" aria-label="这趟下潜剩余时间" hidden><i id="task-air-fill"></i></span>
 </section>
+<p id="dive-summary" role="status" hidden></p>
 <p id="status" role="status">正在入水</p>
 <button id="swim-guide" aria-label="朝下游" hidden><span aria-hidden="true"></span></button>
 <button id="catch-cue" type="button" aria-label="捕捞" hidden><i aria-hidden="true"></i></button>
 <div id="swim-pad" role="group" aria-label="游动方向盘"><span aria-hidden="true"></span><i aria-hidden="true"></i></div>
+<a id="dive-credits" href="#credits" aria-label="素材署名">
+  <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 9v5m0-8v1"/></svg>
+</a>
 <section id="dive-entry" aria-label="入水前" hidden>
   <div class="entry-actions">
     <button id="enter-water" type="button">开始潜水</button>
     <button id="follow-author" type="button">关注作者</button>
     <span id="follow-notice" role="status"></span>
+    <a class="entry-credits" href="#credits">素材署名</a>
   </div>
 </section>
 <aside id="credits" tabindex="-1" aria-labelledby="credits-title">

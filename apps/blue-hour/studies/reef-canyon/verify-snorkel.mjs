@@ -45,6 +45,7 @@ try{
   });
   await page.goto(base);
   await page.waitForFunction(()=>document.body.dataset.ready==='true');
+  await page.getByRole('button',{name:'开始潜水'}).tap();
   await page.getByText('螃蟹 2/3').waitFor();
   const guide=page.locator('#swim-guide');
   assert.equal(await guide.getAttribute('data-direction'),'down');
@@ -71,6 +72,7 @@ try{
   assert.equal(await guide.isVisible(),false);
   assert.equal(await page.locator('button:visible').count(),2,'sound and orientation controls remain');
   assert.equal(await page.getByRole('dialog').count(),0,'surfacing must not open a results screen');
+  await page.locator('#dive-summary').getByText('本趟收获',{exact:false}).waitFor();
   await page.screenshot({path:resolve(evidence,'same-shore-surface.png')});
 
   // Keep moving from the shallows into the existing reef and wreck bay.
