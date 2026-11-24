@@ -231,6 +231,7 @@ export class CatchLog {
   get level() { return levelAt(this.score); }
   get bagSize() { return this.profile.bag.length; }
   get capacity() { return capacityAt(this.level); }
+  get bagFull() { return this.bagSize>=this.capacity; }
   get ranks() { return this.profile.ranks; }
   get availablePoints() { return skillPoints(this.level)-skills.reduce((n,key)=>n+this.ranks[key],0); }
   taskAvailable(task:Task) {
@@ -238,7 +239,7 @@ export class CatchLog {
     return catchKinds.every(kind=>!goals[kind]||unlocks[kind]<=this.level);
   }
   canLand(target:Catch) {
-    return requiredLevel(target)<=this.level&&this.bagSize<this.capacity
+    return requiredLevel(target)<=this.level&&!this.bagFull
       &&!this.profile.bag.includes(target.id)&&!(this.depleted[target.id]>Date.now());
   }
   spend(skill:Skill) {

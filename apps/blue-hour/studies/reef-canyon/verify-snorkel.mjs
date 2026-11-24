@@ -73,7 +73,7 @@ try{
   await page.locator('#dive-rank').waitFor();
   assert.equal(await page.locator('button:visible').count(),3,'sound, orientation and surface rank controls remain');
   assert.equal(await page.getByRole('dialog').count(),0,'surfacing must not open a results screen');
-  await page.locator('#dive-summary').getByText('带回',{exact:false}).waitFor();
+  await page.locator('#dive-summary').getByText('本趟收获',{exact:false}).waitFor();
   await page.screenshot({path:resolve(evidence,'same-shore-surface.png')});
   const rank=page.getByRole('button',{name:/浅湾潜者.*潜水技能/});
   assert.equal(await rank.getAttribute('aria-expanded'),'false');

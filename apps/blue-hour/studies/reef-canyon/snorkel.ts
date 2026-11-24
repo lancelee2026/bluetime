@@ -37,6 +37,10 @@ export class ShoreCatch {
   private readonly rankHint=this.rank.querySelector('small')!;
   private readonly panel=document.querySelector<HTMLElement>('#skill-panel')!;
   private readonly bag=document.querySelector<HTMLElement>('#catch-bag')!;
+  private readonly bagCount=this.bag.querySelector<HTMLElement>('#bag-count')!;
+  private readonly riseHint=this.bag.querySelector<HTMLElement>('#bag-rise-hint')!;
+  private readonly riseArrow=document.querySelector<HTMLElement>('#bag-rise-arrow')!;
+  private readonly stage=document.querySelector<HTMLElement>('#dive-stage')!;
   private pressedTarget?: string;
   private time = 0;
   private nextAt = 0;
@@ -195,15 +199,35 @@ export class ShoreCatch {
     const result=report.task?'✓ 已完成':names[caught.kind];
     const reward=report.unlocked.find(award=>award.reward)?.title;
     const rank=this.log.level>level?'Lv.'+this.log.level+' '+titleAt(this.log.level):'';
-    const text=[result+(report.gained?' +'+report.gained:''),rank||reward,
-      this.log.bagSize===this.log.capacity?'口袋已满':''].filter(Boolean).join(' · ');
-    if(!this.log.finished||report.task||rank||this.log.bagSize===this.log.capacity)this.flash(t,text);
+    const text=[result+(report.gained?' +'+report.gained:''),rank||reward].filter(Boolean).join(' · ');
+    if(!this.log.finished||report.task||rank||this.log.bagFull)this.flash(t,text);
+    if(this.log.bagFull){
+      this.paintBag(true,true);
+      this.clearTracking();
+    }
+  }
+
+  private paintBag(under:boolean,full:boolean) {
+    this.bag.hidden=!under&&!full;
+    const label='口袋 '+this.log.bagSize+'/'+this.log.capacity;
+    if(this.bagCount.textContent!==label)this.bagCount.textContent=label;
+    if(this.riseHint.hidden===full){
+      this.riseHint.hidden=this.riseArrow.hidden=!full;
+      this.bag.classList.toggle('full',full);
+      this.stage.classList.toggle('bag-full',full);
+    }
+  }
+
+  private clearTracking() {
+    this.cue.hidden=true;
+    for(const ring of this.rings)ring.hidden=true;
+    this.locks.clear();
   }
 
   private track(t:number,dt:number,speed:number,turning:boolean,under:boolean) {
-    const primary=under?this.life.target:undefined;
-    this.cue.hidden=!primary;
-    const others=primary?this.life.secondary(this.log.ranks.familiarity,target=>this.log.canLand(target)):[];
+    const primary=under&&!this.log.bagFull?this.life.target:undefined;
+    if(!primary){this.clearTracking();return;}
+    const others=this.life.secondary(this.log.ranks.familiarity,target=>this.log.canLand(target));
     const targetIds=new Set([primary?.id,...others.map(target=>target.id)]);
     for(const id of this.locks.keys())if(!targetIds.has(id))this.locks.delete(id);
     for(let index=0;index<=this.rings.length;index++){
@@ -224,7 +248,7 @@ export class ShoreCatch {
       marker.style.setProperty('--lock',Math.min(1,elapsed/this.dwell(target)).toFixed(3));
       marker.classList.toggle('pursuit',pursuit);
       if(index===0){
-        const message=needed>this.log.level?'Lv.'+needed+' 解锁':!eligible?'口袋已满':'';
+        const message=needed>this.log.level?'Lv.'+needed+' 解锁':'';
         const nearHint=Math.hypot(x,y)<.48?message:'';
         if(this.cue.dataset.hint!==nearHint)this.cue.dataset.hint=nearHint;
         this.cue.classList.toggle('goal',this.countsForTask(target));
@@ -234,6 +258,7 @@ export class ShoreCatch {
       if(eligible&&elapsed>=this.dwell(target)){
         this.capture(t,target);
         marker.hidden=true;
+        if(this.log.bagFull)break;
       }
     }
   }
@@ -262,15 +287,13 @@ export class ShoreCatch {
       this.submersed=false;
       const haul=this.log.unload();
       if(haul.count){
-        this.summary.textContent='带回 '+haul.count+' 件　+'+haul.points+' 分';
+        this.summary.textContent='本趟收获 '+haul.count+' 件 · '+haul.points+' 分';
         this.summary.hidden=false;
         this.summaryUntil=t+4.5;
       }
     }
     if(t>=this.summaryUntil)this.summary.hidden=true;
-    this.bag.hidden=!under;
-    const bagText='口袋 '+this.log.bagSize+'/'+this.log.capacity;
-    if(this.bag.textContent!==bagText)this.bag.textContent=bagText;
+    this.paintBag(under&&!surfaced,!surfaced&&this.log.bagFull);
     this.life.update(t,this.view,wake,{bonuses:this.log.bonuses,project:this.project});
     this.track(t,dt,speed,turning,under&&!surfaced&&!this.skillsOpen);
     const progress=this.progressText();
