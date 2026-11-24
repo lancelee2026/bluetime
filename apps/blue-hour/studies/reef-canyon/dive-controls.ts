@@ -1,5 +1,8 @@
+import { holdInput } from './hold-input';
+
 export function installDiveControls(
   wake: () => void,
+  resetInput: () => void,
   resize: () => void,
   saveLandscape: (enabled: boolean) => void,
   releaseSprint: () => void,
@@ -8,25 +11,21 @@ export function installDiveControls(
   const pad = document.querySelector<HTMLElement>('#swim-pad')!;
   const knob = pad.querySelector<HTMLElement>('i')!;
   const orientation = document.querySelector<HTMLButtonElement>('#landscape')!;
-  let pointer: number | null = null;
   let rotated = false;
   let landscape = false;
   let cx = 0, cy = 0, radius = 1;
   const axis = { forward: 0, lateral: 0 };
 
   function release() {
-    const active = pointer;
-    pointer = null;
     axis.forward = axis.lateral = 0;
     knob.style.transform = '';
     pad.classList.remove('active');
     releaseSprint();
-    if(active!==null&&pad.hasPointerCapture(active))pad.releasePointerCapture(active);
   }
 
   function refresh() {
     const next=landscape&&innerHeight>innerWidth;
-    if(next!==rotated)release();
+    if(next!==rotated)resetInput();
     rotated=next;
     stage.classList.toggle('rotated',rotated);
     resize();
@@ -39,7 +38,7 @@ export function installDiveControls(
     refresh();
   }
 
-  function move(event: PointerEvent) {
+  function move(event: {clientX:number;clientY:number}) {
     const dx=event.clientX-cx,dy=event.clientY-cy;
     const x=rotated?dy:dx,y=rotated?-dx:dy;
     const length=Math.hypot(x,y);
@@ -53,31 +52,24 @@ export function installDiveControls(
     wake();
   }
 
-  pad.addEventListener('pointerdown',event=>{
-    if(pointer!==null || event.button!==0)return;
-    event.preventDefault();
-    pointer=event.pointerId;
+  const hold=holdInput(pad,event=>{
     const box=pad.getBoundingClientRect();
     cx=box.left+box.width/2;
     cy=box.top+box.height/2;
     radius=box.width*.31;
-    pad.setPointerCapture(pointer);
     pad.classList.add('active');
     move(event);
-  });
-  pad.addEventListener('pointermove',event=>{if(event.pointerId===pointer)move(event);});
-  for(const name of ['pointerup','pointercancel','lostpointercapture'] as const)
-    pad.addEventListener(name,event=>{if(event.pointerId===pointer)release();});
+    return true;
+  },move,release);
   orientation.addEventListener('click',()=>{
     setLandscape(!landscape);
     saveLandscape(landscape);
   });
   window.addEventListener('resize',refresh);
-  window.addEventListener('blur',release);
 
   return {
-    axis, release, setLandscape,
-    get engaged(){return pointer!==null;},
+    axis, release:hold.release, setLandscape,
+    get engaged(){return hold.engaged;},
     get rotated(){return rotated;},
   };
 }

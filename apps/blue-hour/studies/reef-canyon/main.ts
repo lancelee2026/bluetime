@@ -4,6 +4,7 @@ import { installDiveControls } from './dive-controls';
 import { installDiveEntry } from './dive-entry';
 import { DiveSound } from './dive-sound';
 import { CanyonRenderer, type View } from './engine';
+import { holdInput } from './hold-input';
 import { installHostLayout } from './host-layout';
 import { collide, meshClearance } from './landscape';
 import { shallowSite, shoreEntry } from './open-water';
@@ -36,7 +37,6 @@ let nextCheckpoint=0;
 let ready = false, paused = false, lost = false;
 let scuba=false;
 type TouchAction = 'starting' | 'looking' | 'swimming';
-let pointer: number | null = null;
 let steeringWithPad=false;
 let touchAction: TouchAction = 'starting', px = 0, py = 0, moved = 0, turnAt = -1;
 let thrust = 0, slide = 0, lift = 0, guideUntil = -1, aimPitch = 0, slow = 0;
@@ -59,15 +59,14 @@ soundButton.addEventListener('click',()=>{sound.toggle();syncSound();});
 const controls=installDiveControls(()=>{
   if(!ready)return;
   if(guideUntil>=0)guideUntil=-1;
-  steeringWithPad=pointer!==null;
+  steeringWithPad=look.engaged;
   if(!padSound){useSound();padSound=true;}
   wake();
-},()=>renderer?.resize(),enabled=>log.setLandscape(enabled),()=>sprint.release());
+},resetInput,()=>renderer?.resize(),enabled=>log.setLandscape(enabled),()=>sprint.release());
 let padSound=false;
 
 function startGuide(direction:'down'|'up') {
-  release();
-  controls.release();
+  resetInput();
   wake();
   useSound();
   aimPitch=direction==='down'?-.61:.78;
@@ -77,7 +76,7 @@ function startGuide(direction:'down'|'up') {
 function loop(now:number) {
   frame=requestAnimationFrame(loop);
   if(!ready||paused||lost)return;
-  const relaxed=pointer===null&&!controls.engaged&&keys.size===0&&now-lastIntent>3200;
+  const relaxed=!look.engaged&&!controls.engaged&&keys.size===0&&now-lastIntent>3200;
   if(now-lastDraw<(relaxed?30:10))return;
   const raw=last?(now-last)*.001:0;
   const dt=Math.min(.057,raw);
@@ -89,9 +88,9 @@ function loop(now:number) {
   if(guided)view.pitch+=(aimPitch-view.pitch)*(1-Math.exp(-dt*12));
 
   // A drag from rest can adjust the view. A held swim keeps propulsion while steering.
-  if(pointer!==null && ((touchAction==='starting' && thrust>.44) || (touchAction==='looking' && !turning)))
+  if(look.engaged && ((touchAction==='starting' && thrust>.44) || (touchAction==='looking' && !turning)))
     touchAction='swimming';
-  const canvasSwim=pointer!==null&&!steeringWithPad&&!controls.engaged&&touchAction!=='looking';
+  const canvasSwim=look.engaged&&!steeringWithPad&&!controls.engaged&&touchAction!=='looking';
   let forward=(keys.has('w')||keys.has('arrowup')||guided||canvasSwim?1:0)
     -(keys.has('s')||keys.has('arrowdown')?1:0);
   let lateral=(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0);
@@ -198,18 +197,15 @@ function loop(now:number) {
   dataset.diverBubbles=String(renderer.diverBubbles);
 }
 
-canvas.addEventListener('pointerdown',event=>{
-  if(!ready||atEntry()||shore.skillsOpen||pointer!==null)return;
+const look=holdInput(canvas,event=>{
+  if(!ready||paused||lost||atEntry()||shore.skillsOpen)return false;
   useSound();wake();
   guideUntil=-1;
-  pointer=event.pointerId;
   steeringWithPad=controls.engaged;
   px=event.clientX;py=event.clientY;moved=0;
   touchAction=thrust>.44?'swimming':'starting';
-  canvas.setPointerCapture(pointer);
-});
-canvas.addEventListener('pointermove',event=>{
-  if(pointer!==event.pointerId)return;
+  return true;
+},event=>{
   const x=event.clientX-px,y=event.clientY-py;
   const dx=controls.rotated?y:x,dy=controls.rotated?-x:y;
   if(dx||dy){
@@ -222,16 +218,36 @@ canvas.addEventListener('pointermove',event=>{
     view.pitch=clamp(view.pitch-dy*.0048,-1.27,1.27);
   }
   px=event.clientX;py=event.clientY;
+},()=>{moved=0;steeringWithPad=false;});
+
+function resetInput() {
+  look.release();
+  controls.release();
+  keys.clear();
+  guideUntil=-1;
+}
+
+const viewport=window.visualViewport;
+let viewportScale=viewport?.scale??1;
+viewport?.addEventListener('resize',()=>{
+  if(Math.abs(viewport.scale-viewportScale)>.01){
+    viewportScale=viewport.scale;
+    resetInput();
+  }
 });
-function release(){pointer=null;moved=0;steeringWithPad=false;}
-for(const event of ['pointerup','pointercancel','lostpointercapture'] as const)
-  canvas.addEventListener(event, e=>{if(pointer===e.pointerId)release();});
+for(const name of ['gesturestart','gesturechange'] as const) {
+  stage.addEventListener(name,event=>{
+    if(location.hash!=='#credits')event.preventDefault();
+  },{passive:false});
+}
+
 
 addEventListener('keydown',event=>{
   const key=event.key.toLowerCase();
   if(event.key==='Escape'){
     if(location.hash==='#credits'){location.hash='game';return;}
     if(atEntry()||shore.dismissSkills())return;
+    resetInput();
     paused=!paused;
     sound.setActive(!paused&&!document.hidden);
     status.textContent=paused?'暂停':'';
@@ -243,21 +259,23 @@ addEventListener('keydown',event=>{
   event.preventDefault();wake();useSound();keys.add(key);
 });
 addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
-addEventListener('blur',()=>{keys.clear();release();});
-addEventListener('pagehide',()=>{if(ready&&!atEntry())void log.checkpoint(view);});
+addEventListener('blur',resetInput);
+addEventListener('orientationchange',resetInput);
+addEventListener('hashchange',()=>{if(location.hash==='#credits')resetInput();});
+addEventListener('pagehide',()=>{resetInput();if(ready&&!atEntry())void log.checkpoint(view);});
 stage.addEventListener('contextmenu',event=>{if(!(event.target as Element)?.closest('#credits'))event.preventDefault();});
 document.addEventListener('visibilitychange',()=>{
   sound.setActive(!paused&&!document.hidden);
   if(document.hidden){
     if(ready&&!atEntry())void log.checkpoint(view);
-    cancelAnimationFrame(frame);release();controls.release();keys.clear();
+    cancelAnimationFrame(frame);resetInput();
   }else if(ready){
     last=lastDraw=0;
     frame=requestAnimationFrame(loop);
   }
 });
 canvas.addEventListener('webglcontextlost',e=>{
-  e.preventDefault();lost=true;sound.setActive(false);
+  e.preventDefault();resetInput();lost=true;sound.setActive(false);
   status.textContent='画面中断，刷新后可继续';
 });
 canvas.addEventListener('webglcontextrestored',()=>{status.textContent='刷新后可继续';});
@@ -278,9 +296,7 @@ async function init(){
     renderer.shallow.bindDepletion(log.depleted,(id,seconds)=>log.deplete(id,seconds));
     controls.setLandscape(log.landscape);
     if(location.hash==='#credits')location.hash='game';
-    shore=new ShoreCatch(view,renderer.shallow,log,point=>renderer.project(point),startGuide,()=>{
-      release();controls.release();keys.clear();guideUntil=-1;
-    });
+    shore=new ShoreCatch(view,renderer.shallow,log,point=>renderer.project(point),startGuide,resetInput);
     ready=true;
     installDiveEntry(()=>{useSound();wake();});
     syncSound();
