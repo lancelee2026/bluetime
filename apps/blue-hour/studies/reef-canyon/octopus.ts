@@ -109,7 +109,7 @@ function bindArms(geometry:TT.BufferGeometry,arms:Joint[][]):Binding[]{
       if(gap<best){best=gap;arm=a;at=j+u;}
     }
     const webWeight=1-smooth(Math.sqrt(best),.043,.092);
-    const weight=smooth(at,1,6)*T.MathUtils.lerp(webWeight,1,smooth(at,7,12));
+    const weight=smooth(at,0,3.1)*T.MathUtils.lerp(webWeight,1,smooth(at,2,6));
     bindings.push({arm,at,weight});
   }
   return bindings;
@@ -271,13 +271,19 @@ export class ReefOctopus {
           const stream=this.other.copy(arm[0].point);
           for(let j=1;j<jointCount;j++){
             const u=j/(jointCount-1),joint=arm[j],last=arm[j-1];
-            const wave=this.flowPhase*.75-5*u+a*.77;
-            const fan=(outwardX*.46+origin.x*.22)*Math.exp(-u*7);
-            const bend=.17*Math.sin(wave)*(.28+.72*u)-this.turnFlex*.24*smooth(u,0,.62);
-            const rise=.13*Math.cos(wave-.57)+.14*Math.sin(u*Math.PI);
-            this.normal.set(fan+bend,rise,1).normalize();
+            // A contraction travels from the web outwards. The heavy arm base
+            // rolls onto a changing tangent before the narrow tip follows.
+            const phase=this.flowPhase*.72+a*.81-u*(4.7+.71*Math.sin(a));
+            const shoulder=Math.exp(-u*3.9);
+            const pulse=Math.sin(phase);
+            const tangentX=outwardX*shoulder*(.72+.27*pulse)
+              +(.20+.17*Math.sin(Math.PI*u))*pulse-this.turnFlex*(.12+.35*u);
+            const tangentY=shoulder*(.18+.29*Math.cos(phase))
+              +.19*Math.sin(phase-.8)*Math.sin(Math.PI*u);
+            this.normal.set(tangentX,tangentY,.58+.65*(1-shoulder)).normalize();
             stream.addScaledVector(this.normal,joint.rest.distanceTo(last.rest)*reach);
-            joint.point.lerp(stream,tow*smooth(j,0,3));
+            joint.point.lerp(stream,tow);
+
           }
         }
       };
@@ -325,10 +331,9 @@ export class ReefOctopus {
         p.set(c*wx-s*wz,joint.world.y-position.y,s*wx+c*wz);
         if(j){
           const prev=arm[j-1];
-          const wanted=j>7?joint.rest.distanceTo(prev.rest)*this.reach[a]:joint.settled.distanceTo(prev.settled);
+          const wanted=j>7||flight>.60?joint.rest.distanceTo(prev.rest)*this.reach[a]:joint.settled.distanceTo(prev.settled);
           this.offset.subVectors(p,prev.point);
-          const wake=smooth(flight,.62,.98)*smooth(j,1,7);
-          this.offset.z=T.MathUtils.lerp(this.offset.z,Math.max(this.offset.z,wanted*.47),wake);
+          // The wake tangent supplies direction. Preserve local curvature through turns.
           const span=Math.max(.0001,this.offset.length());
           // Limit local stretch without rigidly translating a whole curled tip.
           p.copy(prev.point).addScaledVector(this.offset,clamp(span,wanted*.87,wanted*1.10)/span);

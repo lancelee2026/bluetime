@@ -21,21 +21,25 @@ function field(x: number, z: number) {
 }
 
 export const shallowSite = { x: 0.8, z: 38, waterline: 9 } as const;
-export type ReefLayout='ring'|'split'|'ridge'|'outcrop';
+export type ReefLayout='spur'|'split'|'ridge'|'outcrop';
 export type Oasis = {tx:number;tz:number;x:number;z:number;turn:number;layout:ReefLayout;den:boolean;dolphins:boolean};
 export function authoredWaters(x:number,z:number){
   return Math.abs(x)<47&&z>-126&&z<63;
 }
 
 export function oasisForTile(tx:number,tz:number):Oasis|undefined {
-  if((tx+tz)%2===0)return;
-  const x=tx*tileSize+13+6*hash(tx+801,tz-495);
-  const z=tz*tileSize+13+6*hash(tx-907,tz+331);
+  // One persistent reef in each 64 m region. Secondary outcrops follow rockier ground.
+  const gx=Math.floor(tx/2),gz=Math.floor(tz/2);
+  const primary=Math.floor(hash(gx-713,gz+391)*4);
+  const quadrant=(tx-2*gx)+2*(tz-2*gz);
+  if(quadrant!==primary&&hash(tx+337,tz-49)>.12+.35*field(tx*.29,tz*.29))return;
+  const x=tx*tileSize+12+8*hash(tx+801,tz-495);
+  const z=tz*tileSize+12+8*hash(tx-907,tz+331);
   if(authoredWaters(x,z))return;
   const shape=hash(tx-231,tz+808);
-  const layout:ReefLayout=shape<.17?'ring':shape<.39?'split':shape<.73?'ridge':'outcrop';
+  const layout:ReefLayout=shape<.17?'spur':shape<.39?'split':shape<.73?'ridge':'outcrop';
   return {tx,tz,x,z,turn:hash(tx+507,tz+683)*Math.PI*2,layout,
-    den:(layout==='ring'||layout==='split')&&hash(tx+192,tz+731)<.40,dolphins:hash(tx+316,tz-937)<.58};
+    den:(layout==='spur'||layout==='split')&&hash(tx+192,tz+731)<.21,dolphins:hash(tx+316,tz-937)<.58};
 }
 
 export function nearestOasis(x:number,z:number,accept:(site:Oasis)=>boolean){
@@ -185,6 +189,7 @@ export class OceanTiles {
 
 export type HabitatKind = 'kelp' | 'seagrass' | 'grooved' | 'branching';
 export interface HabitatPlant {
+  slot?:number;
   x: number;
   z: number;
   scale: number;
@@ -193,24 +198,28 @@ export interface HabitatPlant {
   variety: number;
 }
 
-// Four jittered habitat centres per tile. The same rule applies to the entry, the
-// tour and every streamed tile. Each cluster has a tall landmark and smaller life.
+// Candidate patches share a band of substrate. Old collectible slots stay stable when a patch is bare.
 export function sectorPlants(tx: number, tz: number): HabitatPlant[] {
   const plants: HabitatPlant[] = [];
+  let slot=0;
+  const mainBank=Math.floor(hash(tx+185,tz-288)*4);
   for (let row = 0; row < 2; row++) {
     for (let col = 0; col < 2; col++) {
       const gx = tx * 2 + col, gz = tz * 2 + row;
       const sample = (salt: number) => hash(gx * 37 + salt * 17 + 84, gz * 41 - salt * 23);
-      const cx = gx * 16 + 4.8 + 6.4 * sample(1);
+      const cx = gx * 16 + 4.9 + 6.2 * sample(1);
       const cz = gz * 16 + 4.8 + 6.4 * sample(2);
       const current = field(gx * .34 + 6.3, gz * .34 - 8.5);
       const heading = sample(3) * Math.PI * 2;
       const ridge = current < .44;
       const larger = current > .58;
       const add = (kind: HabitatKind, offset: number, radius: number, scale: number, salt: number) => {
-        const yaw = heading + offset;
+        const id=slot++;
+        const gravel=field(cx*.038+8.2,cz*.035-7.5);
+        if(!authoredWaters(cx,cz)&&row*2+col!==mainBank && (kind==='seagrass'?gravel>.68:gravel<.60))return;
+        const yaw = heading + offset + (sample(salt+4)-.5)*.69;
         plants.push({
-          kind, x: cx + Math.cos(yaw) * radius, z: cz + Math.sin(yaw) * radius,
+          slot:id,kind, x: cx + Math.cos(yaw) * radius, z: cz + Math.sin(yaw) * radius,
           scale, turn: sample(salt) * Math.PI * 2, variety: Math.floor(sample(salt + 1) * 3),
         });
       };
@@ -233,15 +242,15 @@ export function sectorPlants(tx: number, tz: number): HabitatPlant[] {
   fringe.forEach(([dx,dz,kind,scale],i)=>{
     const x=shallowSite.x+dx,z=shallowSite.z+dz;
     if(Math.floor(x/tileSize)===tx&&Math.floor(z/tileSize)===tz)
-      plants.push({x,z,kind,scale,turn:i*1.74,variety:i%3});
+      plants.push({slot:slot++,x,z,kind,scale,turn:i*1.74,variety:i%3});
   });
   const oasis=oasisForTile(tx,tz);
   if(oasis){
     for(let i=0;i<5;i++){
       const bank=i<3?-.85:1.63;
       const yaw=oasis.turn+bank+.66*hash(tx*11+i,tz+453);
-      const radius=7.6+3.3*hash(tx+i*13,tz-765);
-      plants.push({x:oasis.x+radius*Math.cos(yaw),z:oasis.z+radius*Math.sin(yaw),
+      const radius=6.7+3.2*hash(tx+i*13,tz-765);
+      plants.push({slot:slot++,x:oasis.x+radius*Math.cos(yaw),z:oasis.z+radius*Math.sin(yaw),
         kind:i%2===0?'kelp':'branching',scale:i%2===0?1.2:.88,turn:yaw,variety:i%3});
     }
   }

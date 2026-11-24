@@ -1,13 +1,23 @@
 import * as T from 'three';
 import type * as TT from '../../node_modules/@types/three/index';
 import type {ShallowLife} from './shallow-life';
-import {floorAt, steerAboveReef} from './landscape';
+import {hash,shallowSite} from './open-water';
+import {floorAt, steerAboveReef,swimmerBelowSurface} from './landscape';
 
 const tau=Math.PI*2;
 const bellRadius=.30;
 export const jellySites=[
   [3.5,-10,5.9], [-11,-39,7.7], [25,-62,6.9], [47,-98,6.7],
 ] as const;
+const cellSize=40;
+type DriftSite={x:number;z:number;height:number;heading:number;seed:number;count:number;key:string};
+function driftSite(cx:number,cz:number):DriftSite{
+  const x=(cx+.28+.44*hash(cx+78,cz+36))*cellSize;
+  const z=(cz+.28+.44*hash(cx-91,cz+173))*cellSize;
+  const seed=hash(cx+182,cz-108);
+  return {x,z,height:3.6+7*hash(cx+67,cz-43),heading:.52+.73*Math.sin(x*.024+z*.017),
+    seed,count:1+Math.floor(seed*4),key:'j:'+cx+':'+cz+':'};
+}
 const drift=new T.Vector3();
 
 type Surface={positions:number[];uvs:number[];tissue:number[];indices:number[]};
@@ -198,11 +208,14 @@ function jellyMaterial(water:string,time:{value:number},seed:number){
 
 export class MoonJellies {
   private readonly bell=makeBell();
+  private cellX=Infinity;
+  private cellZ=Infinity;
+  private readonly currents:DriftSite[]=[];
   private readonly tissue=makeTissue();
   readonly specimens:{group:TT.Group;material:TT.ShaderMaterial;site:number;member:number}[]=[];
 
   constructor(private readonly scene:TT.Object3D,waterShader:string,time:{value:number}){
-    for(let site=0;site<jellySites.length;site++)for(let member=0;member<5;member++){
+    for(let site=0;site<jellySites.length+9;site++)for(let member=0;member<(site<jellySites.length?5:4);member++){
       const group=new T.Group();
       const material=jellyMaterial(waterShader,time,((member+1)*.382+site*.211)%1);
       const bell=new T.Mesh(this.bell,material),tissue=new T.Mesh(this.tissue,material);
@@ -216,18 +229,36 @@ export class MoonJellies {
   }
 
   update(t:number,x:number,y:number,z:number,quality:number,catching?:ShallowLife){
+    const cx=Math.floor(x/cellSize),cz=Math.floor(z/cellSize);
+    if(cx!==this.cellX||cz!==this.cellZ){
+      this.cellX=cx;this.cellZ=cz;
+      for(let iz=cz-1;iz<=cz+1;iz++)for(let ix=cx-1;ix<=cx+1;ix++){
+        const index=((iz%3+3)%3)*3+(ix%3+3)%3;
+        this.currents[index]=driftSite(ix,iz);
+      }
+    }
     for(const {group,site,member,material} of this.specimens){
-      const [atX,atZ,height]=jellySites[site];
+      const legacy=site<jellySites.length?jellySites[site]:undefined;
+      const current=legacy?undefined:this.currents[site-jellySites.length];
+      const atX=legacy?legacy[0]:current!.x,atZ=legacy?legacy[1]:current!.z;
       const dx=atX-x,dz=atZ-z;
-      const id='j:'+site+':0:'+member;
-      group.visible=(catching?.fishAvailable(id)??true)&&dx*dx+dz*dz<43*43&&(quality>0||member<3);
+      const id=legacy?'j:'+site+':0:'+member:current!.key+(10+member);
+      group.visible=dx*dx+dz*dz<43*43&&member<(current?.count??5)
+        &&(quality>0||member<3)&&(catching?.fishAvailable(id)??true);
       if(!group.visible)continue;
-      const phase=member*2.39996+site*.7;
+      const phase=member*2.39996+(current?current.seed*6.28:site*.7);
       const radius=member===0?.35:1.05+member*.75;
-      const px=atX+Math.cos(phase)*radius+.64*Math.sin(t*.18+phase);
-      const pz=atZ+Math.sin(phase)*radius*.71+.46*Math.cos(t*.17+phase*.62);
-      const py=floorAt(atX,atZ)+height+member*.24+.28*Math.sin(t*.55+phase);
+      const along=(member-1)*2.1+2.6*Math.sin(t*.093+phase*.19);
+      const across=Math.sin(phase)*1.7+.72*Math.cos(t*.13+phase);
+      const px=current?atX+along*Math.cos(current.heading)-across*Math.sin(current.heading):
+        atX+Math.cos(phase)*radius+.64*Math.sin(t*.18+phase);
+      const pz=current?atZ+along*Math.sin(current.heading)+across*Math.cos(current.heading):
+        atZ+Math.sin(phase)*radius*.71+.46*Math.cos(t*.17+phase*.62);
+      const bed=floorAt(px,pz);
+      const py=Math.min(shallowSite.waterline-1.05,bed+(legacy?legacy[2]:current!.height)+member*.32+.28*Math.sin(t*.55+phase));
       drift.set(px,py,pz);steerAboveReef(drift,0,.36);
+      if(!swimmerBelowSurface(drift.y,.36)){group.visible=false;continue;}
+      group.userData.catchId=id;
       group.position.copy(drift);
       group.rotation.set(.18+.27*Math.sin(t*.35+phase),phase+t*.075,.19*Math.cos(t*.34+phase));
       const range=Math.hypot(px-x,drift.y-y,pz-z);

@@ -121,62 +121,78 @@ export function terrain(wreck?:TT.Mesh){
  return group;
 }
 
-const ringStones:readonly [number,number,number,number,number,number][]=[
- [-4.3,-4.0,2.7,2.8,2.5,.4], [1.3,-6.0,3.3,2.0,2.2,-.2],
- [5.9,-2.0,2.3,3.2,2.9,1], [4.0,4.4,2.8,1.7,2.6,.5],
- [-2.6,5.9,2.5,2.1,2.3,-.4],
-];
-const splitStones:typeof ringStones=[
- [-4.8,-.9,2.8,3.1,3.4,-.4], [-5.6,4.0,2.2,1.35,2.6,.6],
- [4.8,1.2,2.65,2.7,3.75,-.5], [5.5,-4.0,2.35,1.75,2.5,.4],
-];
-
-const ridgeStones:typeof ringStones=[
- [-5.1,-2.0,3.4,2.55,2.35,.33], [.2,-3.2,3.1,3.35,2.65,-.42], [4.4,-.9,2.8,1.8,2.1,.28],
-];
-const outcropStones:typeof ringStones=[
- [-3.6,-1.8,3.45,2.8,2.8,.3], [.7,2.8,2.7,1.8,2.1,-.45], [5.25,-2.6,1.8,1.3,2.0,.6],
-];
-const layouts={ring:ringStones,split:splitStones,ridge:ridgeStones,outcrop:outcropStones};
+// Exposed bedrock and its talus share a strike. Keep open sand on at least one side.
+function outcropSolids(site:Oasis){
+ const {tx,tz,layout}=site;
+ const sample=(i:number,salt:number)=>hash(tx*89+i*19+salt,tz*47-i*31-salt);
+ const c=Math.cos(site.turn),s=Math.sin(site.turn);
+ const seed=Math.floor(sample(0,241)*8192);
+ const count=(layout==='outcrop'?1:layout==='split'?4:3)+Math.floor(sample(0,51)*3);
+ const spread=layout==='outcrop'?2.9:4.1+sample(1,29)*2.4;
+ const bend=(sample(1,62)-.5)*3.2;
+ return Array.from({length:count},(_,i)=>{
+  const along=count===1?0:i/(count-1);
+  const u=(along-.5)*2*spread+(sample(i,79)-.5)*1.15;
+  const v=layout==='split'?(i%2?4.2:-4.2):layout==='spur'?along*along*3.5:
+    bend*Math.sin(along*Math.PI)+(sample(i,39)-.5)*2.3;
+  const bulk=i===0||i===Math.floor(count/2)?1:.45+.45*sample(i,54);
+  return rockSolid(site.x+u*c-v*s,site.z+u*s+v*c,
+   (2.5+1.7*sample(i,78))*bulk,(1.5+2.1*sample(i,88))*bulk,
+   (1.65+1.25*sample(i,101))*bulk,(sample(i,16)-.5)*.8-site.turn,seed+i);
+ });
+}
 
 export function reefRefuge(site:Oasis){
- const [u,v]=site.layout==='ring'?[-1.6,-2.0]:[-1.95,-.45];
- const c=Math.cos(site.turn),s=Math.sin(site.turn);
- const x=site.x+u*c-v*s,z=site.z+u*s+v*c;
- return rockField(x,floorAt(x,z)+.42,z)>.37?{x,z,turn:site.turn}:site;
+ const rocks=reefTile(site.x,site.z)?.solids;
+ if(!rocks)return;
+ let best:{x:number;z:number;turn:number}|undefined,score=Infinity;
+ for(const rock of rocks)for(let i=0;i<18;i++){
+  const a=site.turn+i*Math.PI/9;
+  for(let d=1;d<rock.span+2.6;d+=.24){
+   const x=rock.center.x+d*Math.cos(a),z=rock.center.z+d*Math.sin(a),y=floorAt(x,z)+.42;
+   const gap=rockField(x,y,z);
+   if(gap<.48||meshClearance([x,y,z],.36)>.002)continue;
+   const innerGap=rockField(x-.8*Math.cos(a),y,z-.8*Math.sin(a));
+   const rating=Math.abs(gap-.62)+Math.max(0,innerGap)+.11*Math.cos(a-site.turn);
+   if(rating<score){score=rating;best={x,z,turn:a};}
+   break;
+  }
+ }
+ return best;
 }
 
 type AttachmentKind='abalone'|'urchin'|'anemone';
 export type ReefAttachment={kind:AttachmentKind;slot:number;point:TT.Vector3;normal:TT.Vector3;turn:number;size:number};
 
-function reefAttachments(site:Oasis,solids:Solid[],pieces:TT.BufferGeometry[],material:TT.Material){
+function reefAttachments(tx:number,tz:number,solids:Solid[],pieces:TT.BufferGeometry[],material:TT.Material,occupied?:TT.Vector3[]){
+ const near=!!occupied;
  const output:ReefAttachment[]=[];
  const ray=new T.Raycaster(),out=new T.Vector3();
  const specimens=pieces.map(geometry=>new T.Mesh(geometry,material));
- const {tx,tz}=site;
- const start=Math.floor(hash(tx+31,tz-81)*solids.length);
- for(const [patch,kind] of (['abalone','urchin','anemone'] as const).entries()){
-  const current=hash(tx*19+patch,tz*23-29);
-  if(current<.19&&patch!==start%3)continue;
-  const count=kind==='urchin'?2+Number(current>.63):1+Number(current>.40);
-  for(let i=0;i<count;i++){
-   for(let attempt=0;attempt<6;attempt++){
-    const index=(start+patch+Math.floor(attempt/3))%solids.length;
-    const solid=solids[index];
-    const inner=Math.atan2(site.z-solid.center.z,site.x-solid.center.x);
-    const face=inner+(kind==='anemone'?Math.PI:0)+(attempt%3-1)*.49+(i-1)*.44;
-    const height=(kind==='anemone'?.73:kind==='abalone'?.20:.045)+.08*(attempt%3);
-    out.set(Math.cos(face),height,Math.sin(face)).normalize();
-    ray.set(new T.Vector3().copy(solid.center).addScaledVector(out,10),out.clone().negate());
-    const hit=ray.intersectObject(specimens[index],false)[0];
+ for(const [r,solid] of solids.entries()){
+  const sample=(a:number,b:number)=>hash(tx*67+r*79+a,tz*97-r*37+b);
+  const flow=near?Math.atan2(shallowSite.z+3-solid.center.z,shallowSite.x-solid.center.x):
+   .65+.8*Math.sin(solid.center.x*.032+solid.center.z*.021);
+  for(const [k,kind] of (['abalone','urchin','anemone'] as const).entries()){
+   if(!near&&r!==0&&sample(k,55)<.59)continue;
+   const face=flow+(kind==='urchin'?1.36:kind==='abalone'?-.9:0)+(sample(k,29)-.5)*.95;
+   const count=1+Math.floor(sample(k,45)*(kind==='anemone'?4:3));
+   for(let n=0;n<count;n++)for(let attempt=0;attempt<5;attempt++){
+    const a=face+(n-(count-1)*.5)*.34+attempt*.30;
+    const lift=(kind==='anemone'?.88:kind==='abalone'?.46:.16)+sample(n+k,attempt+64)*.42;
+    out.set(Math.cos(a),lift,Math.sin(a)).normalize();
+    ray.set(solid.center.clone().addScaledVector(out,solid.span+5),out.clone().negate());
+    const hit=ray.intersectObject(specimens[r],false)[0];
     if(!hit?.face)continue;
     const normal=(hit.normal??hit.face.normal).clone().normalize(),point=hit.point;
-    if(point.y-floorAt(point.x,point.z)<.17||normal.y<(kind==='anemone'?.34:-.28)
-      ||output.some(other=>other.point.distanceToSquared(point)<.27))continue;
-    const front=point.clone().addScaledVector(normal,.23);
-    if(rockField(front.x,front.y,front.z)<-.04)continue;
-    const size=.75+.26*hash(tx*11+patch*7+i,tz-191);
-    output.push({kind,slot:patch*5+i,point,normal,size,turn:face+i*.61});
+    if(point.y>shallowSite.waterline-.72||point.y-floorAt(point.x,point.z)<.18||normal.y<(kind==='anemone'?.18:-.27)
+      ||occupied?.some(other=>other.distanceToSquared(point)<.53)
+      ||output.some(other=>other.point.distanceToSquared(point)<.39))continue;
+    const front=point.clone().addScaledVector(normal,.26);
+    if(rockField(front.x,front.y,front.z)<-.015)continue;
+    // The species prefix is part of the ID. Leave legacy colony slots 0–14 intact.
+    const slot=r===0&&!near?k*5+n:20+r*5+n;
+    output.push({kind,slot,point,normal,size:.96+.46*sample(n+k,117),turn:a+n*.64});
     break;
    }
   }
@@ -184,27 +200,30 @@ function reefAttachments(site:Oasis,solids:Solid[],pieces:TT.BufferGeometry[],ma
  return output;
 }
 
+export function coastalColonies(terrain:TT.Group,material:TT.Material,occupied:TT.Vector3[]){
+ // These banks face the entry, the kelp transit, and the outer bay.
+ return [11,12,0,1,4,6,8,10].flatMap(id=>{
+  const mesh=terrain.children[id] as TT.Mesh,solid=rocks[id];
+  return reefAttachments(id,83,[solid],[mesh.geometry],material,occupied).map(site=>({site,id}));
+ });
+}
+
 export function makeOasisReef(tx:number,tz:number,material:TT.Material){
  const site=oasisForTile(tx,tz);
  if(!site)return;
- const c=Math.cos(site.turn),s=Math.sin(site.turn);
  const seed=(Math.imul(tx,173)^Math.imul(tz,283))>>>0;
- const layout=layouts[site.layout];
- const solids=layout.map(([x,z,w,h,depth,yaw],i)=>{
-  const weathering=.77+.42*hash(tx*31+i,tz-417);
-  return rockSolid(site.x+x*c-z*s,site.z+x*s+z*c,w,h*weathering,depth,yaw-site.turn,seed%91+i);
- });
+ const solids=outcropSolids(site);
  const pieces=solids.map((rock,i)=>rockMesh(rock,seed%97+i,8));
  const bounds=pieces.map(piece=>piece.boundingBox!);
  const geometry=mergeGeometries(pieces)!;
  geometry.computeBoundingBox();geometry.computeBoundingSphere();
  const mesh=new T.Mesh(geometry,material);
  mesh.castShadow=mesh.receiveShadow=true;
- mesh.name='oasis-reef';
+ mesh.name='oasis-reef';mesh.userData.reefTile=[tx,tz];
  const id=reefKey(tx,tz);
  const tile:ReefTile={solids,mesh,bounds};
  reefTiles.set(id,tile);
- const attachments=reefAttachments(site,solids,pieces,material);
+ const attachments=reefAttachments(tx,tz,solids,pieces,material);
  pieces.forEach(piece=>piece.dispose());
  return {mesh,attachments,release:()=>{reefTiles.delete(id);tile.tree?.clear();geometry.dispose();}};
 }

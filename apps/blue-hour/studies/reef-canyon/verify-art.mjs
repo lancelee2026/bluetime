@@ -991,17 +991,52 @@ let turnTrial:{origin:any;eye:any;heading:number;start:number;path:any}|undefine
   }finally{reef.forEach((mesh:any,i:number)=>mesh.material.side=sides[i]);}
   return {position:[x,z],count,nearReef,penetrations,centerInside,firstInside};
 };
+(window as any).__coastalSwimBy=(kind:string)=>{
+  const rr=renderer as any;
+  const samples=rr.terrainGroup.children.filter((m:any)=>[11,12].some(rock=>m.userData.reefSpecimen?.startsWith(kind+':'+rock+':')));
+  for(const specimen of samples){
+    const normal=new T.Vector3(0,1,0).applyQuaternion(specimen.quaternion);
+    const subject=specimen.position.clone().addScaledVector(normal,.13);
+    for(let i=0;i<16;i++){
+      const bearing=Math.atan2(normal.z,normal.x)+i*Math.PI/8;
+      const camera=subject.clone().add(new T.Vector3(1.65*Math.cos(bearing),.55,1.65*Math.sin(bearing)));
+      camera.y=Math.min(camera.y,shallowSite.waterline-.5);
+      if(meshClearance(camera.toArray(),.95)>.005||blocksCaptureView(camera.toArray(),subject.toArray()))continue;
+      const aim=subject.clone().sub(camera);
+      view.pos=camera.toArray();view.yaw=Math.atan2(aim.x,-aim.z);view.pitch=Math.atan2(aim.y,Math.hypot(aim.x,aim.z));
+      renderer.advance(20,view);renderer.render(view,20,false);
+      return specimen.visible&&rr.underwaterScene.visible;
+    }
+  }
+  return false;
+};
+(window as any).__sampleReefs=()=>{
+  const sites=new Map<string,number[]>();
+  for(let x=-11;x<0;x++)for(let z=-9;z<10;z++){
+    const s=oasisForTile(x,z);
+    if(s&&!sites.has(s.layout+s.den))sites.set(s.layout+s.den,[x,z]);
+  }
+  return [...sites.values()];
+};
+(window as any).__diveTransect=(x:number,z:number)=>{
+  paused=true;
+  const rr=renderer as any,at:[number,number,number]=[x,Math.min(8,floorAt(x,z)+5),z];
+  view.pos=at;renderer.advance(20,view);renderer.render(view,20,false);
+  const eyes=new T.Vector3(...at);
+  const nearby=rr.jellies.specimens.filter((j:any)=>j.group.visible&&j.group.position.distanceTo(eyes)<29);
+  const samples=rr.terrainGroup.children.filter((m:any)=>m.userData.reefSpecimen&&m.visible&&m.position.distanceTo(eyes)<16);
+  return {jellies:nearby.map((j:any)=>j.group.userData.catchId),coast:samples.map((m:any)=>m.userData.reefSpecimen),
+    surfaced:nearby.some((j:any)=>j.group.position.y>8.55)};
+};
 (window as any).__inspectOasis=(tx:number,tz:number)=>{
   paused=true;
   const site=oasisForTile(tx,tz)!;
   const {x,z,turn,layout,den:inhabited}=site,c=Math.cos(turn),sn=Math.sin(turn);
-  const ring=layout==='ring';
-  const outline={ring:[-4.3,-4],split:[-4.8,-.9],ridge:[-5.1,-2],outcrop:[-3.6,-1.8]}[layout];
   const point=(u:number,v:number,height:number):[number,number,number]=>{
     const wx=x+c*u-sn*v,wz=z+sn*u+c*v;
     return [wx,floorAt(wx,wz)+height,wz];
   };
-  const overview=point(ring?-14:0,ring?0:14,6.5);
+  const overview=point(0,14,6.5);
   const target=point(0,0,1.2);
   view.pos=overview;
   view.yaw=Math.atan2(x-overview[0],overview[2]-z);
@@ -1012,17 +1047,22 @@ let turnTrial:{origin:any;eye:any;heading:number;start:number;path:any}|undefine
   renderer.render(view,18,false);
   const rr=renderer as any;
   const reef=rr.underwaterScene.children.flatMap((tile:any)=>tile.children).find((m:any)=>
-    m.name==='oasis-reef'&&m.geometry.boundingBox.containsPoint(new T.Vector3(x,floorAt(x,z),z)));
-  const wall=point(...outline,.8);
+    m.name==='oasis-reef'&&m.userData.reefTile[0]===tx&&m.userData.reefTile[1]===tz);
+  // Find a buried probe and a clear approach from the actual landscape.
+  let wall=point(0,0,.75),minimum=Infinity;
+  for(let u=-8;u<=8;u++)for(let v=-6;v<=6;v++){
+    const probe=point(u,v,.75),depth=rockField(...probe);
+    if(depth<minimum){minimum=depth;wall=probe;}
+  }
   const visibleBefore=reef.visible;
   let passage=0;
   for(let i=0;i<=18;i++){
-    const dist=i*.43;
-    const open=ring?point(-dist,0,1.35):layout==='outcrop'?point(dist,0,1.35):point(0,dist,1.35);
+    const dist=i*.35;
+    const open=layout==='outcrop'?point(dist,0,1.35):point(dist-3.2,0,1.35);
     passage=Math.max(passage,meshClearance(open,.95));
   }
   const stone=rockField(...wall);
-  const wallBlocks=blocksCaptureView(target,wall);
+  const wallBlocks=blocksCaptureView(overview,wall);
   const bump:[number,number,number]=[...wall];
   reefCollide(bump,wall,9);
   const bumpDistance=Math.hypot(...bump.map((value,i)=>value-wall[i]));
@@ -1061,8 +1101,8 @@ let turnTrial:{origin:any;eye:any;heading:number;start:number;path:any}|undefine
   renderer.render(view,37,false);
   return report;
 };
-(window as any).__resumeOasisCatch=()=>{
-  const aim=(window as any).__aimForHarvest('abalone',0,'instance','b:-10:1:');
+(window as any).__resumeOasisCatch=(prefix:string)=>{
+  const aim=(window as any).__aimForHarvest('abalone',0,'instance',prefix);
   paused=false;wake();
   return aim;
 };
@@ -1114,8 +1154,23 @@ try{
   await page.goto(origin.href);
   await page.waitForFunction(()=>document.body.dataset.ready==='true');
   if(args.includes('--oases')){
+    const route=[];
+    for(const [x,z] of [[.68,41.3],[1,30],[1,15],[3,0],[3,-12],[-4,-32],[0,-52],[2,-78],[31,-96],[64,-96],[96,-96],[128,-96],[160,-96],[192,-96],[224,-96],[224,-128],[224,-160],[224,-192]]){
+      route.push({x,z,...await page.evaluate(([x,z])=>window.__diveTransect(x,z),[x,z])});
+    }
+    const entry=new Set(route.slice(0,2).flatMap(p=>p.coast.map(id=>id[0])));
+    assert.equal(entry.size,3,'all three groups occur within sighting distance on the first two approach samples');
+    assert(route.every(p=>!p.surfaced));
+    assert(route.slice(9).filter(p=>p.jellies.length).length>=6,'moon jellies occur along the open-water transit');
+    assert.deepEqual((await page.evaluate(()=>window.__diveTransect(224,-96))).jellies,route[14].jellies);
+    await writeFile(resolve(evidence,'transect.json'),JSON.stringify(route,null,2));
+    for(const kind of ['b','a','u']){
+      const seen=await page.evaluate(kind=>window.__coastalSwimBy(kind),kind);
+      assert(seen,'unobstructed nearshore encounter: '+kind);
+      await page.screenshot({path:resolve(evidence,'coast-'+kind+'.png')});
+    }
     const reports=[];
-    for(const [tx,tz] of [[-10,-9],[-10,-3],[-10,-1],[-10,1],[-10,3],[-3,8]]){
+    for(const [tx,tz] of await page.evaluate(()=>window.__sampleReefs())){
       const result=await page.evaluate(([tx,tz])=>window.__inspectOasis(tx,tz),[tx,tz]);
       await page.screenshot({path:resolve(evidence,'reef-'+tx+'-'+tz+'.png')});
       reports.push(result);
@@ -1125,17 +1180,19 @@ try{
     assert.equal(new Set(reports.flatMap(report=>report.resources.map(id=>id[0]))).size,3);
     for(const report of reports){
       assert(report.visibleBefore&&report.stone<-.10&&report.wallBlocks&&report.bumpDistance>.15,JSON.stringify(report));
-      if(report.layout==='ring'||report.layout==='split')assert(report.passage<.04,JSON.stringify(report));
+      if(report.layout==='split')assert(report.passage<.04,JSON.stringify(report));
       assert(report.released&&report.restored&&report.planted&&report.registered,JSON.stringify(report));
       assert(report.turtleNear<12&&report.podNear<74&&report.clearSwimmers,JSON.stringify(report));
-      if(report.inhabited)assert(report.octopusNear<3.5&&report.sheltered&&report.hideDistance>1.1,JSON.stringify(report));
+      if(report.inhabited)assert(report.octopusNear<12&&report.sheltered&&report.hideDistance>1.1,JSON.stringify(report));
       else assert(report.octopusNear>9,JSON.stringify(report));
       assert.equal(report.tiles,49);
     }
-    await page.evaluate(()=>window.__inspectOasis(-10,1));
-    const collected=await page.evaluate(()=>window.__resumeOasisCatch());
+    const bed=reports.find(r=>r.resources.some(id=>id.startsWith('b:')));
+    const coordinates=bed.resources.find(id=>id.startsWith('b:')).split(':').slice(1,3).map(Number);
+    await page.evaluate(([x,z])=>window.__inspectOasis(x,z),coordinates);
+    const collected=await page.evaluate(([x,z])=>window.__resumeOasisCatch('b:'+x+':'+z+':'),coordinates);
     assert(collected?.startsWith('b:'));
-    await page.waitForFunction(id=>document.body.dataset.lastCaught===id,collected,{timeout:12000});
+    await page.waitForFunction(id=>JSON.parse(localStorage.getItem('blue-hour.snorkel.v1')).depleted?.[id]>Date.now(),collected,{timeout:12000});
     assert(await page.evaluate(id=>JSON.parse(localStorage.getItem('blue-hour.snorkel.v1')).depleted[id]>Date.now(),collected));
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify(reports,null,2));

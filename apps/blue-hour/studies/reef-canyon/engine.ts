@@ -7,7 +7,7 @@ import {ShallowLife} from './shallow-life';
 import * as T from 'three';import type * as TT from '../../node_modules/@types/three/index';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {coldSmokeTextures} from './cold-smoke-materials';
-import {terrain,makeOasisReef,reefRefuge,centerAt,sandFloor,rockField,movingVolumes,decorVolumes,steerAboveReef,swimmerExtent,swimmerBelowSurface} from './landscape';
+import {terrain,coastalColonies,makeOasisReef,reefRefuge,centerAt,sandFloor,rockField,movingVolumes,decorVolumes,steerAboveReef,swimmerExtent,swimmerBelowSurface} from './landscape';
 import {kelpGeometry,meadowGeometry} from './ecology';
 import {SeaLife, reefFishStroke, shoalStroke} from './sea-life';
 import {cucumberPose} from './cucumber-pose';
@@ -173,6 +173,15 @@ export class CanyonRenderer{
   },poseCucumber);
   this.discoveries.attached.forEach(({kind,mesh,normal},i)=>this.registerReef(catchCodes[kind]+(i+30),kind,mesh,normal));
   this.anemones.specimens.forEach(({mesh,normal,rock})=>this.registerReef('a'+(rock+30),'anemone',mesh,normal));
+  const occupied=[...this.anemones.specimens,...this.discoveries.attached].map(({mesh})=>mesh.position);
+  for(const {site,id} of coastalColonies(this.terrainGroup,this.cliff,occupied)){
+   const root=this.terrainGroup;
+   const {mesh}=site.kind==='anemone'?this.anemones.mount(site,root):this.discoveries.mountShell(site,root);
+   // Reserve high slots for these permanent beds and keep the former save IDs valid.
+   const key=catchCodes[site.kind]+':'+id+':0:'+(site.slot+50);
+   mesh.userData.reefSpecimen=key;
+   this.registerReef(key,site.kind,mesh,site.normal);
+  }
   this.underwaterScene.add(this.sediment.mesh);
   const octopusSkin=this.material(0xffffff,.79);
   const octopusRim=this.material(0xffffff,.73),octopusFeatures=this.material(0xffffff,.50);
@@ -458,7 +467,7 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
    }
    const groups=new Map<HabitatKind,{matrix:TT.Matrix4;scale:number;variety:number;slot:number;obstacle?:typeof decorVolumes[number]}[]>();
    const plants=sectorPlants(tx,tz);
-   for(const [slot,{kind,x,z,scale:plantScale,turn,variety}] of plants.entries()){
+   for(const [index,{slot=index,kind,x,z,scale:plantScale,turn,variety}] of plants.entries()){
     const shallow=Math.hypot(x-shallowSite.x,z-shallowSite.z)<17;
     const scale=shallow?plantScale*(kind==='kelp'?.23:.68):plantScale;
     const y=sandFloor(x,z),coral=kind==='grooved'||kind==='branching';
@@ -727,8 +736,11 @@ float VSMShadow`);const start=chunk.indexOf('#if defined( SHADOWMAP_TYPE_PCF )')
   if(awayFromOctopus&&(!octopusSite||Math.hypot(octopusSite.x-eyeX,octopusSite.z-eyeZ)>29)){
    const next=nearestOasis(eyeX,eyeZ,site=>site.den&&Math.hypot(site.x-eyeX,site.z-eyeZ)<29);
    if(next?.x!==octopusSite?.x||next?.z!==octopusSite?.z){
-    this.octopusOasis=next;
-    this.octopus.setHome(next?reefRefuge(next):undefined);
+    const refuge=next&&reefRefuge(next);
+    if(!next||refuge){
+     this.octopusOasis=next;
+     this.octopus.setHome(refuge);
+    }
    }
   }
   this.octopus.update(t,v.pos,this.quality);
